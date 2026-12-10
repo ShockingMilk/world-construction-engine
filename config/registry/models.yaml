@@ -1,0 +1,40 @@
+kind: model
+schema_version: "1.0"
+
+entries:
+  - id: hunyuan3d
+    name: Hunyuan3D
+    provider: Tencent
+    version: unknown
+    category: image-to-3d
+    purpose: Generate three-dimensional assets from visual input
+    source_url: "https://github.com/Tencent-Hunyuan/Hunyuan3D-2"
+    license: "UNVERIFIED - evaluate the specific model version and usage terms"
+    license_url: null
+    status: unassessed
+    platforms:
+      - linux
+      - windows
+    hardware_requirements:
+      - "GPU requirements depend on the specific model version."
+    attribution_required: true
+    attribution_text: null
+    notes: "Candidate model family. Individual releases must be evaluated separately."
+
+  - id: microsoft-trellis
+    name: TRELLIS
+    provider: Microsoft Research
+    version: unknown
+    category: image-to-3d
+    purpose: Generate structured three-dimensional assets from visual input
+    source_url: "https://github.com/microsoft/TRELLIS"
+    license: "UNVERIFIED - review code, model, and asset licensing separately"
+    license_url: null
+    status: unassessed
+    platforms:
+      - linux
+    hardware_requirements:
+      - "GPU and CUDA requirements must be verified for the selected release."
+    attribution_required: true
+    attribution_text: null
+    notes: "Candidate model. Do not assume compatibility with Apple Silicon or Windows without validation."

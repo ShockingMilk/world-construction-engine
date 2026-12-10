@@ -1,0 +1,23 @@
+application:
+  name: World Construction Engine
+  version: "0.1.0"
+  log_level: INFO
+
+storage:
+  # Operational state stays on the machine running WCE.
+  workspace_root: ".wce/workspace"
+
+  # Optional external asset storage.
+  # Set this in engine.local.yaml, not in the committed example.
+  external_storage_root: null
+
+  # Keep SQLite and operational state on internal storage.
+  keep_state_internal: true
+
+registry:
+  directory: "config/registry"
+
+construction:
+  # New construction tasks begin in a reviewable state.
+  require_blueprint_validation: true
+  require_human_approval_for_specification_changes: true

@@ -1,0 +1,60 @@
+kind: tool
+schema_version: "1.0"
+
+entries:
+  - id: unreal-pcg
+    name: Unreal Engine Procedural Content Generation Framework
+    provider: Epic Games
+    version: unknown
+    category: procedural-generation
+    purpose: Procedural environment and content generation within Unreal Engine
+    source_url: "https://dev.epicgames.com/documentation/en-us/unreal-engine/procedural-content-generation-overview"
+    license: "UNVERIFIED - evaluate applicable Unreal Engine terms"
+    license_url: null
+    status: unassessed
+    platforms:
+      - windows
+      - macos
+    hardware_requirements:
+      - "Unreal Engine compatible hardware"
+    attribution_required: true
+    attribution_text: null
+    notes: "Candidate integration. Not required for the initial Python foundation."
+
+  - id: comfyui
+    name: ComfyUI
+    provider: ComfyUI contributors
+    version: unknown
+    category: ai-workflow
+    purpose: Node-based AI workflow orchestration
+    source_url: "https://github.com/comfyanonymous/ComfyUI"
+    license: "GPL-3.0 - verify current repository and bundled component notices"
+    license_url: "https://github.com/comfyanonymous/ComfyUI/blob/master/LICENSE"
+    status: candidate
+    platforms:
+      - windows
+      - linux
+      - macos
+    hardware_requirements:
+      - "Requirements depend on the selected models and workflows."
+    attribution_required: true
+    attribution_text: null
+    notes: "Candidate workflow integration. Compatibility and deployment model remain to be evaluated."
+
+  - id: infinigen
+    name: Infinigen
+    provider: Princeton Vision and Learning Lab
+    version: unknown
+    category: procedural-generation
+    purpose: Procedural generation of natural environments
+    source_url: "https://github.com/princeton-vl/infinigen"
+    license: "UNVERIFIED - review repository license and asset restrictions"
+    license_url: null
+    status: unassessed
+    platforms:
+      - linux
+    hardware_requirements:
+      - "Blender-compatible hardware"
+    attribution_required: true
+    attribution_text: null
+    notes: "Candidate for natural environment generation. Platform support and license need verification."

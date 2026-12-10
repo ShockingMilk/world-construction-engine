@@ -1,0 +1,39 @@
+schema_version: "1.0"
+
+id: example-world
+name: Example World
+
+description: >
+  A minimal example demonstrating the World Construction Engine
+  blueprint format.
+
+units: metric
+
+regions:
+  - id: northern-highlands
+    name: Northern Highlands
+    biome: alpine
+    description: >
+      A mountainous region with elevated terrain and a cold climate.
+    elevation_min_m: 800
+    elevation_max_m: 3200
+    metadata:
+      example: true
+
+  - id: central-plains
+    name: Central Plains
+    biome: grassland
+    description: >
+      A broad region of relatively level terrain.
+    elevation_min_m: 100
+    elevation_max_m: 700
+    metadata:
+      example: true
+
+rules:
+  example_rule: true
+  gravity_m_s2: 9.81
+
+metadata:
+  authoring_status: example
+  canon_status: non_canonical

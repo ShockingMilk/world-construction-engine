@@ -1,0 +1,94 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+*.so
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+
+# Testing and coverage
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+
+# Type checking and linting
+.mypy_cache/
+.ruff_cache/
+.pyright/
+
+# Local configuration
+.env
+.env.*
+!.env.example
+config/engine.local.yaml
+config/engine.local.yml
+config.local.yaml
+config.local.yml
+
+# Local WCE workspace
+.wce/
+workspace/
+generated/
+cache/
+models/
+checkpoints/
+
+# Databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Model and generated asset files
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.onnx
+*.gguf
+*.bin
+*.glb
+*.gltf
+*.fbx
+*.obj
+*.stl
+*.usd
+*.usdz
+*.blend
+*.uasset
+*.umap
+
+# Common generated media
+*.exr
+*.hdr
+*.tif
+*.tiff
+*.psd
+*.mov
+*.mp4
+
+# Operating system
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.idea/
+.vscode/
+*.code-workspace
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
