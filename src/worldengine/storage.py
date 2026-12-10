@@ -110,8 +110,6 @@ class StorageLayout:
         try:
             candidate.relative_to(root)
         except ValueError as exc:
-            raise ValueError(
-                "Asset path escapes its configured storage root."
-            ) from exc
+            raise ValueError("Asset path escapes its configured storage root.") from exc
 
         return candidate

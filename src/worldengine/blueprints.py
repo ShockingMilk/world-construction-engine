@@ -29,9 +29,7 @@ class RegionBlueprint(BaseModel):
     @classmethod
     def validate_id(cls, value: str) -> str:
         if not SLUG_PATTERN.fullmatch(value):
-            raise ValueError(
-                "Region ID must be a lowercase hyphen-separated identifier."
-            )
+            raise ValueError("Region ID must be a lowercase hyphen-separated identifier.")
         return value
 
     @field_validator("elevation_max_m")
@@ -44,9 +42,7 @@ class RegionBlueprint(BaseModel):
         minimum = info.data.get("elevation_min_m")
 
         if value is not None and minimum is not None and value < minimum:
-            raise ValueError(
-                "Maximum elevation cannot be lower than minimum elevation."
-            )
+            raise ValueError("Maximum elevation cannot be lower than minimum elevation.")
 
         return value
 
@@ -69,9 +65,7 @@ class WorldBlueprint(BaseModel):
     @classmethod
     def validate_id(cls, value: str) -> str:
         if not SLUG_PATTERN.fullmatch(value):
-            raise ValueError(
-                "World ID must be a lowercase hyphen-separated identifier."
-            )
+            raise ValueError("World ID must be a lowercase hyphen-separated identifier.")
         return value
 
     @field_validator("regions")

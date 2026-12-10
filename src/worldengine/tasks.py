@@ -167,9 +167,7 @@ class TaskStore:
                 ).fetchone()
 
                 if dependency is None:
-                    raise ValueError(
-                        f"Unknown task dependency: {dependency_id}"
-                    )
+                    raise ValueError(f"Unknown task dependency: {dependency_id}")
 
             connection.execute(
                 """
@@ -276,9 +274,7 @@ class TaskStore:
             current_status = row["status"]
 
             if new_status not in ALLOWED_TRANSITIONS[current_status]:
-                raise ValueError(
-                    f"Invalid task transition: {current_status} -> {new_status}"
-                )
+                raise ValueError(f"Invalid task transition: {current_status} -> {new_status}")
 
             if new_status == "running":
                 incomplete = connection.execute(
@@ -294,9 +290,7 @@ class TaskStore:
                 ).fetchone()["count"]
 
                 if incomplete:
-                    raise ValueError(
-                        "Task dependencies must be completed before execution."
-                    )
+                    raise ValueError("Task dependencies must be completed before execution.")
 
             connection.execute(
                 """

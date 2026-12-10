@@ -178,9 +178,7 @@ def test_cli_blueprint_validation(
     project_root: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    blueprint_path = (
-        project_root / "examples" / "blueprints" / "minimal-world.yaml"
-    )
+    blueprint_path = project_root / "examples" / "blueprints" / "minimal-world.yaml"
 
     result = main(["validate-blueprint", str(blueprint_path)])
 

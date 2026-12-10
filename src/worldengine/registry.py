@@ -117,8 +117,7 @@ def load_registry_directory(directory: str | Path) -> dict[str, RegistryDocument
 
         if registry.kind != expected_kind:
             raise ValueError(
-                f"{filename} declares kind '{registry.kind}', "
-                f"expected '{expected_kind}'."
+                f"{filename} declares kind '{registry.kind}', expected '{expected_kind}'."
             )
 
         results[key] = registry

@@ -76,9 +76,7 @@ def test_storage_resolves_valid_asset_path(settings) -> None:
         "concept-art/example.png",
     )
 
-    assert result == (
-        layout.data_root / "references" / "concept-art" / "example.png"
-    ).resolve()
+    assert result == (layout.data_root / "references" / "concept-art" / "example.png").resolve()
 
 
 def test_external_storage_is_used_when_configured(
