@@ -12,16 +12,15 @@ from worldengine.blueprints import load_blueprint
 from worldengine.config import Settings, load_settings
 from worldengine.construction import ConstructionManager
 from worldengine.hardware import inspect_hardware
-from worldengine.planning import (
-    analyze_change_impact,
-    plan_blueprint,
-)
+from worldengine.planning import analyze_change_impact, plan_blueprint
 from worldengine.registry import load_registry_directory
 from worldengine.storage import StorageLayout
 from worldengine.tasks import ConstructionTask, TaskStore
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Build the WCE command-line argument parser."""
+
     parser = argparse.ArgumentParser(
         prog="wce",
         description="World Construction Engine",
@@ -70,7 +69,6 @@ def build_parser() -> argparse.ArgumentParser:
         "tasks",
         help="Manage construction tasks.",
     )
-
     task_commands = tasks.add_subparsers(
         dest="task_command",
         required=True,
@@ -98,9 +96,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     construct = commands.add_parser(
         "construct",
-        help="Import and inspect persistent construction plans.",
+        help="Import, inspect, and reconcile construction plans.",
     )
-
     construct_commands = construct.add_subparsers(
         dest="construct_command",
         required=True,
@@ -120,14 +117,23 @@ def build_parser() -> argparse.ArgumentParser:
 
     construct_inspect = construct_commands.add_parser(
         "inspect",
-        help="Inspect an imported plan and its task details.",
+        help="Inspect an imported plan, its tasks, artifacts, and history.",
     )
     construct_inspect.add_argument("plan_id")
+
+    construct_reconcile = construct_commands.add_parser(
+        "reconcile",
+        help="Reconcile an imported plan against a revised blueprint.",
+    )
+    construct_reconcile.add_argument("old_blueprint", type=Path)
+    construct_reconcile.add_argument("new_blueprint", type=Path)
 
     return parser
 
 
 def _initialize(settings: Settings) -> int:
+    """Initialize the local workspace."""
+
     layout = StorageLayout.from_settings(settings)
     layout.ensure_layout()
 
@@ -141,6 +147,8 @@ def _initialize(settings: Settings) -> int:
 
 
 def _inspect(settings: Settings) -> int:
+    """Inspect hardware and configured storage."""
+
     layout = StorageLayout.from_settings(settings)
     report = inspect_hardware(layout)
 
@@ -150,6 +158,8 @@ def _inspect(settings: Settings) -> int:
 
 
 def _validate_blueprint(path: Path) -> int:
+    """Load and validate a blueprint."""
+
     blueprint = load_blueprint(path)
 
     print("Blueprint validation successful.")
@@ -191,6 +201,8 @@ def _create_plan(
     blueprint_path: Path,
     output_path: Path | None,
 ) -> int:
+    """Create a deterministic plan from a blueprint."""
+
     blueprint = load_blueprint(blueprint_path)
     plan = plan_blueprint(blueprint)
 
@@ -200,6 +212,7 @@ def _create_plan(
                 plan.to_dict(),
                 indent=2,
                 ensure_ascii=False,
+                default=str,
             )
         )
     else:
@@ -212,6 +225,8 @@ def _analyze_impact(
     old_blueprint_path: Path,
     new_blueprint_path: Path,
 ) -> int:
+    """Analyze the differences between two blueprint versions."""
+
     old_blueprint = load_blueprint(old_blueprint_path)
     new_blueprint = load_blueprint(new_blueprint_path)
 
@@ -220,18 +235,12 @@ def _analyze_impact(
         new_blueprint,
     )
 
-    print(
-        json.dumps(
-            report.to_dict(),
-            indent=2,
-            ensure_ascii=False,
-        )
-    )
-
-    return 0
+    return _write_json(report.to_dict())
 
 
 def _registry_check(settings: Settings) -> int:
+    """Validate configured third-party registries."""
+
     registries = load_registry_directory(settings.registry_dir)
 
     print("Registry validation successful.")
@@ -246,9 +255,9 @@ def _task_command(
     settings: Settings,
     arguments: argparse.Namespace,
 ) -> int:
-    layout = StorageLayout.from_settings(settings)
+    """Handle standalone task-management commands."""
 
-    # Task management only requires internal operational storage.
+    layout = StorageLayout.from_settings(settings)
     layout.ensure_internal_layout()
 
     store = TaskStore(layout.state_root / "tasks.sqlite3")
@@ -258,41 +267,31 @@ def _task_command(
             name=arguments.name,
             description=arguments.description,
         )
-
-        print(json.dumps(task.__dict__, indent=2, default=str))
-        return 0
+        return _write_json(task.__dict__)
 
     if arguments.task_command == "list":
         tasks = store.list_tasks(status=arguments.status)
-
-        print(
-            json.dumps(
-                [task.__dict__ for task in tasks],
-                indent=2,
-                default=str,
-            )
-        )
-        return 0
+        return _write_json({"tasks": [task.__dict__ for task in tasks]})
 
     if arguments.task_command == "status":
         task = store.set_status(
             arguments.task_id,
             arguments.status,
         )
-
-        print(json.dumps(task.__dict__, indent=2, default=str))
-        return 0
+        return _write_json(task.__dict__)
 
     return 2
 
 
-def _construction_store(settings: Settings) -> tuple[TaskStore, ConstructionManager]:
+def _construction_store(
+    settings: Settings,
+) -> tuple[TaskStore, ConstructionManager]:
     """Open the shared internal database for construction operations."""
 
     layout = StorageLayout.from_settings(settings)
 
-    # Construction tracking must remain available even when the external
-    # asset drive is disconnected.
+    # Construction tracking must remain available even when external
+    # asset storage is disconnected.
     layout.ensure_internal_layout()
 
     task_store = TaskStore(layout.state_root / "tasks.sqlite3")
@@ -332,74 +331,151 @@ def _task_record(
     return record
 
 
+def _construct_import(
+    arguments: argparse.Namespace,
+    manager: ConstructionManager,
+) -> int:
+    """Import a blueprint-derived plan into persistent task storage."""
+
+    blueprint = load_blueprint(arguments.path)
+    plan = plan_blueprint(blueprint)
+
+    result = manager.import_plan(plan)
+
+    return _write_json(
+        {
+            "message": "Construction plan imported successfully.",
+            "plan_id": result.plan_id,
+            "blueprint_id": result.blueprint_id,
+            "blueprint_fingerprint": result.blueprint_fingerprint,
+            "tasks_created": result.tasks_created,
+            "tasks_reused": result.tasks_reused,
+            "task_count": result.task_count,
+            "task_ids": result.task_ids,
+        }
+    )
+
+
+def _construct_list(
+    arguments: argparse.Namespace,
+    task_store: TaskStore,
+    manager: ConstructionManager,
+) -> int:
+    """List tasks associated with a construction plan."""
+
+    plan_id = arguments.plan_id
+    task_ids = manager.get_plan_task_ids(plan_id)
+    tasks_by_id = {task.id: task for task in manager.get_plan_tasks(plan_id)}
+
+    records = [
+        _task_record(
+            tasks_by_id[task_id],
+            step_id,
+            task_store,
+            include_details=False,
+        )
+        for step_id, task_id in sorted(task_ids.items())
+    ]
+
+    return _write_json(
+        {
+            "plan_id": plan_id,
+            "task_count": len(records),
+            "tasks": records,
+        }
+    )
+
+
+def _construct_inspect(
+    arguments: argparse.Namespace,
+    task_store: TaskStore,
+    manager: ConstructionManager,
+) -> int:
+    """Show plan metadata, tasks, artifacts, and reconciliation history."""
+
+    plan_id = arguments.plan_id
+    task_ids = manager.get_plan_task_ids(plan_id)
+    tasks_by_id = {task.id: task for task in manager.get_plan_tasks(plan_id)}
+
+    records = [
+        _task_record(
+            tasks_by_id[task_id],
+            step_id,
+            task_store,
+            include_details=True,
+        )
+        for step_id, task_id in sorted(task_ids.items())
+    ]
+
+    return _write_json(
+        {
+            "plan": manager.get_plan_metadata(plan_id),
+            "plan_id": plan_id,
+            "task_count": len(records),
+            "tasks": records,
+            "artifact_ids": manager.get_plan_artifact_ids(plan_id),
+            "reconciliations": manager.get_plan_reconciliations(plan_id),
+        }
+    )
+
+
+def _construct_reconcile(
+    arguments: argparse.Namespace,
+    manager: ConstructionManager,
+) -> int:
+    """Reconcile an imported plan against a revised blueprint."""
+
+    old_blueprint = load_blueprint(arguments.old_blueprint)
+    new_blueprint = load_blueprint(arguments.new_blueprint)
+
+    old_plan = plan_blueprint(old_blueprint)
+    new_plan = plan_blueprint(new_blueprint)
+
+    impact = analyze_change_impact(
+        old_blueprint,
+        new_blueprint,
+    )
+
+    result = manager.reconcile_plans(
+        old_plan,
+        new_plan,
+    )
+
+    return _write_json(
+        {
+            "message": "Construction plan reconciliation completed.",
+            "impact": impact.to_dict(),
+            "reconciliation": result.to_dict(),
+        }
+    )
+
+
 def _construct_command(
     settings: Settings,
     arguments: argparse.Namespace,
 ) -> int:
+    """Dispatch construction-plan commands."""
+
     task_store, manager = _construction_store(settings)
 
     if arguments.construct_command == "import":
-        blueprint = load_blueprint(arguments.path)
-        plan = plan_blueprint(blueprint)
+        return _construct_import(arguments, manager)
 
-        result = manager.import_plan(plan)
+    if arguments.construct_command == "list":
+        return _construct_list(arguments, task_store, manager)
 
-        return _write_json(
-            {
-                "message": "Construction plan imported successfully.",
-                "plan_id": result.plan_id,
-                "blueprint_id": result.blueprint_id,
-                "blueprint_fingerprint": result.blueprint_fingerprint,
-                "tasks_created": result.tasks_created,
-                "tasks_reused": result.tasks_reused,
-                "task_count": result.task_count,
-                "task_ids": result.task_ids,
-            }
-        )
+    if arguments.construct_command == "inspect":
+        return _construct_inspect(arguments, task_store, manager)
 
-    if arguments.construct_command in {"list", "inspect"}:
-        plan_id = arguments.plan_id
-        task_ids = manager.get_plan_task_ids(plan_id)
-
-        tasks_by_id = {task.id: task for task in manager.get_plan_tasks(plan_id)}
-
-        records = [
-            _task_record(
-                tasks_by_id[task_id],
-                step_id,
-                task_store,
-                include_details=(arguments.construct_command == "inspect"),
-            )
-            for step_id, task_id in sorted(task_ids.items())
-        ]
-
-        if arguments.construct_command == "list":
-            return _write_json(
-                {
-                    "plan_id": plan_id,
-                    "task_count": len(records),
-                    "tasks": records,
-                }
-            )
-
-        construction_metadata = None
-
-        if records:
-            construction_metadata = records[0]["payload"].get("construction")
-
-        return _write_json(
-            {
-                "plan_id": plan_id,
-                "construction": construction_metadata,
-                "task_count": len(records),
-                "tasks": records,
-            }
-        )
+    if arguments.construct_command == "reconcile":
+        return _construct_reconcile(arguments, manager)
 
     return 2
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run the command-line application."""
+
     parser = build_parser()
     arguments = parser.parse_args(argv)
 

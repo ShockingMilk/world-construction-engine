@@ -6,7 +6,7 @@ import heapq
 import json
 from collections import deque
 from collections.abc import Iterable, Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from hashlib import sha256
 from typing import Any
 
@@ -48,7 +48,16 @@ class PlanStep:
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-compatible representation."""
 
-        return asdict(self)
+        return {
+            "id": self.id,
+            "title": self.title,
+            "domain": self.domain,
+            "target_id": self.target_id,
+            "description": self.description,
+            "artifact_type": self.artifact_type,
+            "dependencies": list(self.dependencies),
+            "input_fingerprint": self.input_fingerprint,
+        }
 
 
 @dataclass(frozen=True)
