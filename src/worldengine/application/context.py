@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from worldengine.application.project_services import AssetService, ProjectService
+from worldengine.application.project_transfer import ProjectTransferService
 from worldengine.application.services import (
     ArtifactService,
     BlueprintService,
@@ -52,6 +53,7 @@ class ApplicationContext:
         self._registry_service: RegistryService | None = None
         self._project_service: ProjectService | None = None
         self._asset_service: AssetService | None = None
+        self._project_transfer_service: ProjectTransferService | None = None
 
     @property
     def database_path(self):
@@ -198,6 +200,19 @@ class ApplicationContext:
             )
 
         return self._asset_service
+
+    @property
+    def project_transfer_service(self) -> ProjectTransferService:
+        """Return the portable project transfer service."""
+
+        if self._project_transfer_service is None:
+            self._project_transfer_service = ProjectTransferService(
+                self.project_store,
+                self.asset_catalog,
+                self.project_storage,
+            )
+
+        return self._project_transfer_service
 
 
 def create_application_context(settings: Settings) -> ApplicationContext:

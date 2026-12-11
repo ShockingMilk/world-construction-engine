@@ -295,3 +295,103 @@ class AssetCatalog:
             updated_at=row["updated_at"],
             available=available,
         )
+
+    def export_project_records(self, project_id: str) -> list[dict[str, Any]]:
+        """Return portable asset records for one project."""
+
+        records = self.list(
+            project_id=project_id,
+            available=False,
+        )
+
+        return [
+            {
+                "id": record.id,
+                "project_id": record.project_id,
+                "name": record.name,
+                "description": record.description,
+                "category": record.category,
+                "storage_mode": record.storage_mode,
+                "relative_path": record.relative_path,
+                "media_type": record.media_type,
+                "size_bytes": record.size_bytes,
+                "sha256": record.sha256,
+                "tags": record.tags,
+                "metadata": record.metadata,
+                "artifact_id": record.artifact_id,
+                "created_at": record.created_at,
+                "updated_at": record.updated_at,
+            }
+            for record in records
+        ]
+
+    def import_project_records(
+        self,
+        project_id: str,
+        records: list[dict[str, Any]],
+    ) -> None:
+        """Import portable asset records transactionally.
+
+        Existing asset IDs are never overwritten. All records must belong
+        to the requested project.
+        """
+
+        with closing(self._connect()) as connection:
+            try:
+                for record in records:
+                    if record.get("project_id") != project_id:
+                        raise ValueError("Asset record belongs to a different project.")
+
+                    connection.execute(
+                        """
+                        INSERT INTO project_assets (
+                            asset_id,
+                            project_id,
+                            name,
+                            description,
+                            category,
+                            storage_mode,
+                            relative_path,
+                            media_type,
+                            size_bytes,
+                            sha256,
+                            tags_json,
+                            metadata_json,
+                            artifact_id,
+                            created_at,
+                            updated_at
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            record["id"],
+                            project_id,
+                            record["name"],
+                            record["description"],
+                            record["category"],
+                            record["storage_mode"],
+                            record["relative_path"],
+                            record["media_type"],
+                            record["size_bytes"],
+                            record["sha256"],
+                            json.dumps(
+                                record["tags"],
+                                ensure_ascii=False,
+                            ),
+                            json.dumps(
+                                record["metadata"],
+                                ensure_ascii=False,
+                                sort_keys=True,
+                                allow_nan=False,
+                            ),
+                            record.get("artifact_id"),
+                            record["created_at"],
+                            record["updated_at"],
+                        ),
+                    )
+
+                connection.commit()
+
+            except Exception:
+                connection.rollback()
+                raise

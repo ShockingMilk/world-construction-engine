@@ -5,6 +5,7 @@ from worldengine.application.context import (
     create_application_context,
 )
 from worldengine.application.project_services import AssetService, ProjectService
+from worldengine.application.project_transfer import ProjectTransferService
 from worldengine.application.services import (
     ArtifactService,
     BlueprintService,
@@ -23,6 +24,7 @@ __all__ = [
     "ConstructionService",
     "PlanningService",
     "ProjectService",
+    "ProjectTransferService",
     "RegistryService",
     "TaskService",
     "WorkspaceService",
