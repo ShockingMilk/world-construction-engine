@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from worldengine.application.project_services import AssetService, ProjectService
 from worldengine.application.services import (
     ArtifactService,
     BlueprintService,
@@ -12,8 +13,11 @@ from worldengine.application.services import (
     WorkspaceService,
 )
 from worldengine.artifacts import ArtifactStore
+from worldengine.assets.catalog import AssetCatalog
+from worldengine.assets.storage import ProjectStorageService
 from worldengine.config import Settings
 from worldengine.construction import ConstructionManager
+from worldengine.projects.store import ProjectStore
 from worldengine.storage import StorageLayout
 from worldengine.tasks import TaskStore
 
@@ -35,6 +39,9 @@ class ApplicationContext:
         self._task_store: TaskStore | None = None
         self._artifact_store: ArtifactStore | None = None
         self._construction_manager: ConstructionManager | None = None
+        self._project_store: ProjectStore | None = None
+        self._asset_catalog: AssetCatalog | None = None
+        self._project_storage: ProjectStorageService | None = None
 
         self._workspace_service: WorkspaceService | None = None
         self._blueprint_service: BlueprintService | None = None
@@ -43,6 +50,14 @@ class ApplicationContext:
         self._construction_service: ConstructionService | None = None
         self._artifact_service: ArtifactService | None = None
         self._registry_service: RegistryService | None = None
+        self._project_service: ProjectService | None = None
+        self._asset_service: AssetService | None = None
+
+    @property
+    def database_path(self):
+        """Return the shared operational SQLite database path."""
+
+        return self.storage_layout.state_root / "tasks.sqlite3"
 
     @property
     def task_store(self) -> TaskStore:
@@ -50,7 +65,7 @@ class ApplicationContext:
 
         if self._task_store is None:
             self.storage_layout.ensure_internal_layout()
-            self._task_store = TaskStore(self.storage_layout.state_root / "tasks.sqlite3")
+            self._task_store = TaskStore(self.database_path)
 
         return self._task_store
 
@@ -59,7 +74,8 @@ class ApplicationContext:
         """Return the artifact store using the shared SQLite database."""
 
         if self._artifact_store is None:
-            self._artifact_store = ArtifactStore(self.storage_layout.state_root / "tasks.sqlite3")
+            self.storage_layout.ensure_internal_layout()
+            self._artifact_store = ArtifactStore(self.database_path)
 
         return self._artifact_store
 
@@ -74,6 +90,35 @@ class ApplicationContext:
             )
 
         return self._construction_manager
+
+    @property
+    def project_store(self) -> ProjectStore:
+        """Return the engine-local project registration index."""
+
+        if self._project_store is None:
+            self.storage_layout.ensure_internal_layout()
+            self._project_store = ProjectStore(self.database_path)
+
+        return self._project_store
+
+    @property
+    def asset_catalog(self) -> AssetCatalog:
+        """Return the engine-local asset metadata catalog."""
+
+        if self._asset_catalog is None:
+            self.storage_layout.ensure_internal_layout()
+            self._asset_catalog = AssetCatalog(self.database_path)
+
+        return self._asset_catalog
+
+    @property
+    def project_storage(self) -> ProjectStorageService:
+        """Return project-local and externally managed asset storage."""
+
+        if self._project_storage is None:
+            self._project_storage = ProjectStorageService(self.settings.external_storage_root)
+
+        return self._project_storage
 
     @property
     def workspace_service(self) -> WorkspaceService:
@@ -131,6 +176,28 @@ class ApplicationContext:
             self._registry_service = RegistryService(self.settings.registry_dir)
 
         return self._registry_service
+
+    @property
+    def project_service(self) -> ProjectService:
+        if self._project_service is None:
+            self._project_service = ProjectService(
+                self.project_store,
+                self.project_storage,
+            )
+
+        return self._project_service
+
+    @property
+    def asset_service(self) -> AssetService:
+        if self._asset_service is None:
+            self._asset_service = AssetService(
+                self.asset_catalog,
+                self.project_storage,
+                self.project_store,
+                self.artifact_store,
+            )
+
+        return self._asset_service
 
 
 def create_application_context(settings: Settings) -> ApplicationContext:
