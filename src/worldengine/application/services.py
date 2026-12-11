@@ -85,30 +85,45 @@ class PlanningService:
     def create_from_blueprint(
         self,
         blueprint: WorldBlueprint,
+        *,
+        project_id: str | None = None,
     ) -> ConstructionPlan:
-        return plan_blueprint(blueprint)
+        return plan_blueprint(
+            blueprint,
+            project_id=project_id,
+        )
 
     def create_from_file(
         self,
         path: str | Path,
+        *,
+        project_id: str | None = None,
     ) -> ConstructionPlan:
         blueprint = self.blueprints.load(path)
-        return self.create_from_blueprint(blueprint)
+        return self.create_from_blueprint(
+            blueprint,
+            project_id=project_id,
+        )
 
     def analyze_blueprints(
         self,
         old_blueprint: WorldBlueprint,
         new_blueprint: WorldBlueprint,
+        *,
+        project_id: str | None = None,
     ) -> ChangeImpactReport:
         return analyze_change_impact(
             old_blueprint,
             new_blueprint,
+            project_id=project_id,
         )
 
     def analyze_files(
         self,
         old_path: str | Path,
         new_path: str | Path,
+        *,
+        project_id: str | None = None,
     ) -> ChangeImpactReport:
         old_blueprint = self.blueprints.load(old_path)
         new_blueprint = self.blueprints.load(new_path)
@@ -116,6 +131,7 @@ class PlanningService:
         return self.analyze_blueprints(
             old_blueprint,
             new_blueprint,
+            project_id=project_id,
         )
 
 
@@ -282,9 +298,14 @@ class ConstructionService:
     def import_blueprint(
         self,
         path: str | Path,
+        *,
+        project_id: str | None = None,
     ) -> PlanImportResult:
         blueprint = self.blueprints.load(path)
-        plan = self.planning.create_from_blueprint(blueprint)
+        plan = self.planning.create_from_blueprint(
+            blueprint,
+            project_id=project_id,
+        )
         return self.manager.import_plan(plan)
 
     def import_plan(
@@ -344,16 +365,25 @@ class ConstructionService:
         self,
         old_path: str | Path,
         new_path: str | Path,
+        *,
+        project_id: str | None = None,
     ) -> tuple[ChangeImpactReport, ReconciliationResult]:
         old_blueprint = self.blueprints.load(old_path)
         new_blueprint = self.blueprints.load(new_path)
 
-        old_plan = self.planning.create_from_blueprint(old_blueprint)
-        new_plan = self.planning.create_from_blueprint(new_blueprint)
+        old_plan = self.planning.create_from_blueprint(
+            old_blueprint,
+            project_id=project_id,
+        )
+        new_plan = self.planning.create_from_blueprint(
+            new_blueprint,
+            project_id=project_id,
+        )
 
         impact = self.planning.analyze_blueprints(
             old_blueprint,
             new_blueprint,
+            project_id=project_id,
         )
 
         result = self.manager.reconcile_plans(

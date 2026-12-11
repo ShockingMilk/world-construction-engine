@@ -207,6 +207,14 @@ class ConstructionManager:
                     """
                 )
 
+            if "project_id" not in columns:
+                connection.execute(
+                    """
+                    ALTER TABLE construction_plans
+                    ADD COLUMN project_id TEXT
+                    """
+                )
+
             connection.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS construction_plan_task_links (
@@ -366,7 +374,11 @@ class ConstructionManager:
         with self._connection() as connection:
             row = connection.execute(
                 """
-                SELECT blueprint_id, blueprint_fingerprint, schema_version
+                SELECT
+                    blueprint_id,
+                    blueprint_fingerprint,
+                    schema_version,
+                    project_id
                 FROM construction_plans
                 WHERE plan_id = ?
                 """,
@@ -380,17 +392,19 @@ class ConstructionManager:
             plan.blueprint_id,
             plan.blueprint_fingerprint,
             plan.schema_version,
+            plan.project_id,
         )
         actual = (
             row["blueprint_id"],
             row["blueprint_fingerprint"],
             row["schema_version"],
+            row["project_id"],
         )
 
         if actual != expected:
             raise ValueError(
-                "The existing plan ID is associated with different "
-                "blueprint data. Refusing to reuse its records."
+                "The existing plan ID is associated with different blueprint data "
+                "or project data. Refusing to reuse its records."
             )
 
         return True
@@ -400,8 +414,6 @@ class ConstructionManager:
 
         self._existing_plan(plan)
 
-        # Preserve the planning model's canonical serialization for steps.
-        # ConstructionPlan.to_dict() remains authoritative for plan fields.
         plan_data = plan.to_dict()
         plan_data["steps"] = [step.to_dict() for step in plan.steps]
 
@@ -415,12 +427,14 @@ class ConstructionManager:
                     schema_version,
                     imported_at,
                     blueprint_name,
-                    plan_json
+                    plan_json,
+                    project_id
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(plan_id) DO UPDATE SET
                     blueprint_name = excluded.blueprint_name,
-                    plan_json = excluded.plan_json
+                    plan_json = excluded.plan_json,
+                    project_id = excluded.project_id
                 """,
                 (
                     plan.id,
@@ -430,6 +444,7 @@ class ConstructionManager:
                     _timestamp(),
                     plan.blueprint_name,
                     _json_dump(plan_data),
+                    plan.project_id,
                 ),
             )
 
@@ -459,6 +474,7 @@ class ConstructionManager:
             "schema_version": row["schema_version"],
             "imported_at": row["imported_at"],
             "plan": plan_data,
+            "project_id": row["project_id"],
         }
 
     def _mapped_task_id(
@@ -553,6 +569,7 @@ class ConstructionManager:
                 "target_id": step.target_id,
                 "artifact_type": step.artifact_type,
                 "input_fingerprint": step.input_fingerprint,
+                "project_id": plan.project_id,
             }
         }
 
@@ -835,8 +852,9 @@ class ConstructionManager:
         new_step: PlanStep,
         old_task_ids: dict[str, str],
         new_task_ids: dict[str, str],
+        project_id: str | None,
     ) -> bool:
-        """Verify task provenance and dependency identity before reuse."""
+        """Verify task provenance, project ownership, and dependencies."""
 
         identity = task.payload.get("construction")
 
@@ -849,6 +867,7 @@ class ConstructionManager:
             or identity.get("artifact_type") != new_step.artifact_type
             or identity.get("domain") != new_step.domain
             or identity.get("target_id") != new_step.target_id
+            or identity.get("project_id") != project_id
         ):
             return False
 
@@ -887,6 +906,8 @@ class ConstructionManager:
         step, source fingerprint, type, and status still match the new
         plan. Incompatible artifacts are marked stale, never deleted.
         """
+        if old_plan.project_id != new_plan.project_id:
+            raise ValueError("Cannot reconcile plans belonging to different projects.")
 
         if old_plan.blueprint_id != new_plan.blueprint_id:
             raise ValueError("Cannot reconcile plans belonging to different blueprint IDs.")
@@ -941,6 +962,7 @@ class ConstructionManager:
                     new_step,
                     old_task_ids,
                     new_task_ids,
+                    old_plan.project_id,
                 )
 
                 if reusable:

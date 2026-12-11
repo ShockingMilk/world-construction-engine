@@ -70,6 +70,7 @@ class ConstructionPlan:
     blueprint_fingerprint: str
     schema_version: str
     steps: tuple[PlanStep, ...]
+    project_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-compatible representation."""
@@ -81,6 +82,7 @@ class ConstructionPlan:
             "blueprint_fingerprint": self.blueprint_fingerprint,
             "schema_version": self.schema_version,
             "steps": [step.to_dict() for step in self.steps],
+            "project_id": self.project_id,
         }
 
     def step(self, step_id: str) -> PlanStep:
@@ -255,7 +257,11 @@ def _fingerprint_region_inputs(
     )
 
 
-def plan_blueprint(blueprint: WorldBlueprint) -> ConstructionPlan:
+def plan_blueprint(
+    blueprint: WorldBlueprint,
+    *,
+    project_id: str | None = None,
+) -> ConstructionPlan:
     """Create a deterministic baseline construction plan.
 
     The initial pipeline is:
@@ -268,6 +274,10 @@ def plan_blueprint(blueprint: WorldBlueprint) -> ConstructionPlan:
     Independent regions can eventually be built in parallel. The planner
     records their prerequisites without executing generation work.
     """
+    if project_id is not None:
+        if not isinstance(project_id, str) or not project_id.strip():
+            raise ValueError("Project ID cannot be empty.")
+        project_id = project_id.strip()
 
     complete_fingerprint = blueprint_fingerprint(blueprint)
     world_fingerprint = _fingerprint_world_inputs(blueprint)
@@ -370,13 +380,19 @@ def plan_blueprint(blueprint: WorldBlueprint) -> ConstructionPlan:
 
     ordered_steps = tuple(steps_by_id[step_id] for step_id in graph.topological_order())
 
+    plan_id = f"{blueprint.id}-{complete_fingerprint[:12]}"
+
+    if project_id is not None:
+        plan_id = f"project:{project_id}:{plan_id}"
+
     return ConstructionPlan(
-        id=f"{blueprint.id}-{complete_fingerprint[:12]}",
+        id=plan_id,
         blueprint_id=blueprint.id,
         blueprint_name=blueprint.name,
         blueprint_fingerprint=complete_fingerprint,
         schema_version=blueprint.schema_version,
         steps=ordered_steps,
+        project_id=project_id,
     )
 
 
@@ -474,6 +490,8 @@ def _region_step_ids(
 def analyze_change_impact(
     old_blueprint: WorldBlueprint,
     new_blueprint: WorldBlueprint,
+    *,
+    project_id: str | None = None,
 ) -> ChangeImpactReport:
     """Identify construction steps affected by a blueprint revision.
 
@@ -485,8 +503,8 @@ def analyze_change_impact(
     regional steps obsolete. World identity changes replace the full plan.
     """
 
-    old_plan = plan_blueprint(old_blueprint)
-    new_plan = plan_blueprint(new_blueprint)
+    old_plan = plan_blueprint(old_blueprint, project_id=project_id)
+    new_plan = plan_blueprint(new_blueprint, project_id=project_id)
 
     changed_paths = tuple(
         sorted(
