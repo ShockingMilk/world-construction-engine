@@ -20,6 +20,8 @@ from worldengine.validation import (
     validate_payload,
 )
 
+SQLITE_BUSY_TIMEOUT_SECONDS = 30
+
 ARTIFACT_STATUSES = {
     "registered",
     "validated",
@@ -125,14 +127,30 @@ class ArtifactStore:
         self._initialize_database()
 
     @contextmanager
-    def _connection(self) -> Iterator[sqlite3.Connection]:
-        """Provide a transaction-scoped SQLite connection."""
+    def _connection(
+        self,
+        *,
+        write: bool = False,
+    ) -> Iterator[sqlite3.Connection]:
+        """Provide a transaction-scoped SQLite connection.
 
-        connection = sqlite3.connect(self.database_path)
+        Write transactions reserve the database for writing before reading
+        state. This prevents concurrent writers from making lifecycle
+        decisions from the same stale state.
+        """
+
+        connection = sqlite3.connect(
+            self.database_path,
+            timeout=SQLITE_BUSY_TIMEOUT_SECONDS,
+        )
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute(f"PRAGMA busy_timeout = {SQLITE_BUSY_TIMEOUT_SECONDS * 1000}")
 
         try:
+            if write:
+                connection.execute("BEGIN IMMEDIATE")
+
             yield connection
             connection.commit()
         except Exception:
@@ -142,7 +160,7 @@ class ArtifactStore:
             connection.close()
 
     def _initialize_database(self) -> None:
-        with self._connection() as connection:
+        with self._connection(write=True) as connection:
             connection.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS artifacts (
@@ -247,14 +265,13 @@ class ArtifactStore:
         if not isinstance(artifact_metadata, dict):
             raise TypeError("Artifact metadata must be a dictionary.")
 
-        # Ensure both payloads are serializable before opening a transaction.
         provenance_json = _json_dump(provenance)
         metadata_json = _json_dump(artifact_metadata)
 
         artifact_id = str(uuid.uuid4())
         now = _timestamp()
 
-        with self._connection() as connection:
+        with self._connection(write=True) as connection:
             connection.execute(
                 """
                 INSERT INTO artifacts (
@@ -359,7 +376,7 @@ class ArtifactStore:
         if new_status not in ARTIFACT_STATUSES:
             raise ValueError(f"Invalid artifact status: {new_status}")
 
-        with self._connection() as connection:
+        with self._connection(write=True) as connection:
             row = connection.execute(
                 "SELECT status FROM artifacts WHERE id = ?",
                 (artifact_id,),
@@ -405,18 +422,33 @@ class ArtifactStore:
         ``rejected``. Validation never grants approval.
         """
 
-        artifact = self.get_artifact(artifact_id)
+        issues_json: str
+        result: ValidationResult
 
-        if artifact.artifact_type != contract.artifact_type:
-            raise ValueError(
-                "Validation contract artifact type does not match "
-                f"the registered artifact type: {artifact.artifact_type}"
-            )
+        # The artifact lookup, type check, validation, history insert, and
+        # lifecycle update are one serialized write transaction. This
+        # prevents a concurrent status change from being overwritten by a
+        # validation decision based on an older status.
+        with self._connection(write=True) as connection:
+            row = connection.execute(
+                "SELECT * FROM artifacts WHERE id = ?",
+                (artifact_id,),
+            ).fetchone()
 
-        result = validate_payload(payload, contract)
-        issues_json = _json_dump([issue.to_dict() for issue in result.issues])
+            if row is None:
+                raise KeyError(f"Unknown artifact: {artifact_id}")
 
-        with self._connection() as connection:
+            artifact = self._artifact_from_row(row)
+
+            if artifact.artifact_type != contract.artifact_type:
+                raise ValueError(
+                    "Validation contract artifact type does not match "
+                    f"the registered artifact type: {artifact.artifact_type}"
+                )
+
+            result = validate_payload(payload, contract)
+            issues_json = _json_dump([issue.to_dict() for issue in result.issues])
+
             connection.execute(
                 """
                 INSERT INTO artifact_validations (
@@ -459,7 +491,6 @@ class ArtifactStore:
     ) -> list[ArtifactValidationRecord]:
         """Return validation attempts in creation order."""
 
-        # Confirm the artifact exists before querying its history.
         self.get_artifact(artifact_id)
 
         with self._connection() as connection:

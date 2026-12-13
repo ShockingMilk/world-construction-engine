@@ -55,7 +55,13 @@ class ProjectTransferService:
         project_id: str,
         archive_path: str | Path,
     ) -> Path:
-        """Export a project and its managed assets to a ZIP archive."""
+        """Export a project and publish the archive without overwriting.
+
+        Each export writes to a unique temporary file in the destination
+        directory. The completed archive is published with a create-only
+        hard link, which makes competing exports to the same destination
+        mutually exclusive without replacing an existing file.
+        """
 
         project = self.projects.get(project_id)
 
@@ -78,7 +84,13 @@ class ProjectTransferService:
             "assets": records,
         }
 
-        temporary = destination.with_name(f".{destination.name}.{os.getpid()}.tmp")
+        file_descriptor, temporary_name = tempfile.mkstemp(
+            prefix=f".{destination.name}.",
+            suffix=".tmp",
+            dir=destination.parent,
+        )
+        os.close(file_descriptor)
+        temporary = Path(temporary_name)
 
         try:
             with zipfile.ZipFile(
@@ -134,11 +146,13 @@ class ProjectTransferService:
                         f"assets/{record['relative_path']}",
                     )
 
-            temporary.replace(destination)
+            # os.link is atomic and fails if destination already exists.
+            # Do not fall back to replace(), which could overwrite a
+            # competing export or a file created after the initial check.
+            os.link(temporary, destination)
 
-        except Exception:
+        finally:
             temporary.unlink(missing_ok=True)
-            raise
 
         return destination
 

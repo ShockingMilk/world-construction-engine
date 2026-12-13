@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import mimetypes
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -133,7 +134,13 @@ class ProjectService:
         description: str | None = None,
         storage_mode: str | None = None,
     ) -> ProjectMetadata:
-        """Update project manifest metadata without changing its identity."""
+        """Update project manifest metadata without changing its identity.
+
+        The manifest is restored if the subsequent registry update fails.
+        The filesystem and SQLite registry cannot participate in one atomic
+        transaction, so this is compensating rollback rather than global
+        cross-resource atomicity.
+        """
 
         current = self.store.get(project_id)
 
@@ -171,13 +178,24 @@ class ProjectService:
             }
         )
 
-        # Revalidate the complete manifest after model_copy.
         updated_manifest = ProjectManifest.model_validate(
             updated_manifest.model_dump(mode="python")
         )
 
         write_project_manifest(root, updated_manifest)
-        return self.store.register(updated_manifest, root)
+
+        try:
+            return self.store.register(updated_manifest, root)
+        except Exception as registration_error:
+            try:
+                write_project_manifest(root, manifest)
+            except Exception as rollback_error:
+                raise RuntimeError(
+                    "Project registry update failed and the original manifest "
+                    "could not be restored. Manual reconciliation is required."
+                ) from rollback_error
+
+            raise registration_error
 
     def validate(self, project_id: str) -> dict[str, Any]:
         """Validate the project manifest and referenced project directories."""
@@ -416,9 +434,18 @@ class AssetService:
         *,
         delete_file: bool = False,
     ) -> None:
-        """Remove a catalog entry, optionally deleting its managed file."""
+        """Remove a catalog entry, optionally deleting its managed file.
+
+        When deleting the managed file, first rename it to a unique
+        same-directory tombstone. If catalog removal fails, restore the
+        original filename. After catalog removal succeeds, unlink the
+        tombstone. A failed final unlink leaves an orphan tombstone rather
+        than a catalog row pointing at a missing file.
+        """
 
         record = self.catalog.get(asset_id)
+        tombstone: Path | None = None
+        original_path: Path | None = None
 
         if delete_file:
             project = self.projects.get(record.project_id)
@@ -428,13 +455,42 @@ class AssetService:
 
             root = Path(project.project_path)
             manifest = load_project_manifest(root)
-            self.storage.delete_managed_file(
+            original_path = self.storage.resolve_asset(
                 root,
                 manifest,
                 record.relative_path,
             )
 
-        self.catalog.remove_record(asset_id)
+            if original_path.exists():
+                if not original_path.is_file():
+                    raise IsADirectoryError(f"Asset path is not a file: {original_path}")
+
+                tombstone = original_path.with_name(
+                    f".{original_path.name}.{uuid.uuid4().hex}.deleting"
+                )
+                original_path.rename(tombstone)
+
+        try:
+            self.catalog.remove_record(asset_id)
+        except Exception:
+            if tombstone is not None and original_path is not None:
+                try:
+                    if not original_path.exists():
+                        tombstone.rename(original_path)
+                except OSError as rollback_error:
+                    raise RuntimeError(
+                        "Asset catalog removal failed and the managed file "
+                        "could not be restored from its deletion tombstone."
+                    ) from rollback_error
+            raise
+
+        if tombstone is not None:
+            try:
+                tombstone.unlink(missing_ok=True)
+            except OSError:
+                # The catalog entry is already gone. Leave the tombstone
+                # for later cleanup rather than reporting a failed removal.
+                pass
 
     def _with_availability(self, record: AssetRecord) -> AssetRecord:
         """Return an asset record with filesystem availability checked."""

@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import sqlite3
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from worldengine.projects.models import ProjectManifest, ProjectMetadata
+
+SQLITE_BUSY_TIMEOUT_SECONDS = 30
 
 
 class ProjectStore:
@@ -22,13 +25,35 @@ class ProjectStore:
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
         self._initialize()
 
-    def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.database_path)
+    @contextmanager
+    def _connection(
+        self,
+        *,
+        write: bool = False,
+    ) -> Iterator[sqlite3.Connection]:
+        """Provide a transaction-scoped connection with bounded lock waiting."""
+
+        connection = sqlite3.connect(
+            self.database_path,
+            timeout=SQLITE_BUSY_TIMEOUT_SECONDS,
+        )
         connection.row_factory = sqlite3.Row
-        return connection
+        connection.execute(f"PRAGMA busy_timeout = {SQLITE_BUSY_TIMEOUT_SECONDS * 1000}")
+
+        try:
+            if write:
+                connection.execute("BEGIN IMMEDIATE")
+
+            yield connection
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
 
     def _initialize(self) -> None:
-        with closing(self._connect()) as connection:
+        with self._connection(write=True) as connection:
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS projects (
@@ -48,7 +73,6 @@ class ProjectStore:
                 ON projects(name)
                 """
             )
-            connection.commit()
 
     def register(
         self,
@@ -59,7 +83,7 @@ class ProjectStore:
 
         root = Path(project_path).expanduser().resolve()
 
-        with closing(self._connect()) as connection:
+        with self._connection(write=True) as connection:
             connection.execute(
                 """
                 INSERT INTO projects (
@@ -86,7 +110,6 @@ class ProjectStore:
                     manifest.project.updated_at,
                 ),
             )
-            connection.commit()
 
         return self.get(manifest.project.id)
 
@@ -98,14 +121,14 @@ class ProjectStore:
         """Register a project only when its identity is not already present.
 
         Unlike register(), this method never updates an existing row.
-        It is intended for import operations that must preserve existing
-        project registrations.
+        The unique constraint remains authoritative if another process
+        registers the same project after a caller's earlier preflight check.
         """
 
         root = Path(project_path).expanduser().resolve()
 
         try:
-            with closing(self._connect()) as connection:
+            with self._connection(write=True) as connection:
                 connection.execute(
                     """
                     INSERT INTO projects (
@@ -127,7 +150,6 @@ class ProjectStore:
                         manifest.project.updated_at,
                     ),
                 )
-                connection.commit()
         except sqlite3.IntegrityError as exc:
             raise ValueError(f"Project ID is already registered: {manifest.project.id}") from exc
 
@@ -136,7 +158,7 @@ class ProjectStore:
     def assert_project_id_available(self, project_id: str) -> None:
         """Raise when a project ID is already registered."""
 
-        with closing(self._connect()) as connection:
+        with self._connection() as connection:
             row = connection.execute(
                 "SELECT 1 FROM projects WHERE project_id = ?",
                 (project_id,),
@@ -158,7 +180,7 @@ class ProjectStore:
 
         expected_path = str(Path(project_path).expanduser().resolve())
 
-        with closing(self._connect()) as connection:
+        with self._connection(write=True) as connection:
             cursor = connection.execute(
                 """
                 DELETE FROM projects
@@ -166,14 +188,13 @@ class ProjectStore:
                 """,
                 (project_id, expected_path),
             )
-            connection.commit()
 
         return cursor.rowcount > 0
 
     def get(self, project_id: str) -> ProjectMetadata:
         """Retrieve one registered project."""
 
-        with closing(self._connect()) as connection:
+        with self._connection() as connection:
             row = connection.execute(
                 "SELECT * FROM projects WHERE project_id = ?",
                 (project_id,),
@@ -187,7 +208,7 @@ class ProjectStore:
     def list(self) -> list[ProjectMetadata]:
         """List registered projects, including unavailable locations."""
 
-        with closing(self._connect()) as connection:
+        with self._connection() as connection:
             rows = connection.execute("SELECT * FROM projects ORDER BY name, project_id").fetchall()
 
         return [self._from_row(row) for row in rows]
@@ -195,15 +216,14 @@ class ProjectStore:
     def remove(self, project_id: str) -> None:
         """Remove a project from the local index without deleting its files."""
 
-        with closing(self._connect()) as connection:
+        with self._connection(write=True) as connection:
             cursor = connection.execute(
                 "DELETE FROM projects WHERE project_id = ?",
                 (project_id,),
             )
-            connection.commit()
 
-        if cursor.rowcount == 0:
-            raise KeyError(f"Unknown project: {project_id}")
+            if cursor.rowcount == 0:
+                raise KeyError(f"Unknown project: {project_id}")
 
     @staticmethod
     def _from_row(row: sqlite3.Row) -> ProjectMetadata:

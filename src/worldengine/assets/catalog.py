@@ -5,12 +5,15 @@ from __future__ import annotations
 import json
 import sqlite3
 import uuid
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from worldengine.assets.models import AssetRecord
+
+SQLITE_BUSY_TIMEOUT_SECONDS = 30
 
 
 def _timestamp() -> str:
@@ -25,13 +28,35 @@ class AssetCatalog:
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
         self._initialize()
 
-    def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.database_path)
+    @contextmanager
+    def _connection(
+        self,
+        *,
+        write: bool = False,
+    ) -> Iterator[sqlite3.Connection]:
+        """Provide a transaction-scoped connection with bounded lock waiting."""
+
+        connection = sqlite3.connect(
+            self.database_path,
+            timeout=SQLITE_BUSY_TIMEOUT_SECONDS,
+        )
         connection.row_factory = sqlite3.Row
-        return connection
+        connection.execute(f"PRAGMA busy_timeout = {SQLITE_BUSY_TIMEOUT_SECONDS * 1000}")
+
+        try:
+            if write:
+                connection.execute("BEGIN IMMEDIATE")
+
+            yield connection
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
 
     def _initialize(self) -> None:
-        with closing(self._connect()) as connection:
+        with self._connection(write=True) as connection:
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS project_assets (
@@ -71,7 +96,6 @@ class AssetCatalog:
                 ON project_assets(project_id, category)
                 """
             )
-            connection.commit()
 
     def add(
         self,
@@ -116,7 +140,7 @@ class AssetCatalog:
             allow_nan=False,
         )
 
-        with closing(self._connect()) as connection:
+        with self._connection(write=True) as connection:
             connection.execute(
                 """
                 INSERT INTO project_assets (
@@ -145,14 +169,13 @@ class AssetCatalog:
                     now,
                 ),
             )
-            connection.commit()
 
         return self.get(asset_id)
 
     def get(self, asset_id: str, *, available: bool = True) -> AssetRecord:
         """Retrieve an asset record."""
 
-        with closing(self._connect()) as connection:
+        with self._connection() as connection:
             row = connection.execute(
                 "SELECT * FROM project_assets WHERE asset_id = ?",
                 (asset_id,),
@@ -190,7 +213,7 @@ class AssetCatalog:
             pattern = f"%{query}%"
             parameters.extend((pattern, pattern))
 
-        with closing(self._connect()) as connection:
+        with self._connection() as connection:
             rows = connection.execute(
                 "SELECT * FROM project_assets WHERE "
                 + " AND ".join(clauses)
@@ -211,34 +234,46 @@ class AssetCatalog:
         metadata: dict[str, Any] | None = None,
         artifact_id: str | None = None,
     ) -> AssetRecord:
-        """Update descriptive metadata without changing file identity."""
+        """Update descriptive metadata without changing file identity.
 
-        current = self.get(asset_id)
-        now = _timestamp()
+        The current row is read only after the write reservation is acquired.
+        Concurrent partial updates therefore do not overwrite one another
+        using stale metadata.
+        """
 
-        values = {
-            "name": current.name if name is None else name.strip(),
-            "description": current.description if description is None else description,
-            "category": current.category if category is None else category,
-            "tags_json": json.dumps(
-                current.tags
-                if tags is None
-                else sorted({tag.strip() for tag in tags if tag.strip()}),
-                ensure_ascii=False,
-            ),
-            "metadata_json": json.dumps(
-                current.metadata if metadata is None else metadata,
-                sort_keys=True,
-                ensure_ascii=False,
-                allow_nan=False,
-            ),
-            "artifact_id": current.artifact_id if artifact_id is None else artifact_id,
-        }
+        with self._connection(write=True) as connection:
+            row = connection.execute(
+                "SELECT * FROM project_assets WHERE asset_id = ?",
+                (asset_id,),
+            ).fetchone()
 
-        if not values["name"]:
-            raise ValueError("Asset name cannot be empty.")
+            if row is None:
+                raise KeyError(f"Unknown asset: {asset_id}")
 
-        with closing(self._connect()) as connection:
+            current = self._from_row(row, available=True)
+
+            values = {
+                "name": current.name if name is None else name.strip(),
+                "description": (current.description if description is None else description),
+                "category": current.category if category is None else category,
+                "tags_json": json.dumps(
+                    current.tags
+                    if tags is None
+                    else sorted({tag.strip() for tag in tags if tag.strip()}),
+                    ensure_ascii=False,
+                ),
+                "metadata_json": json.dumps(
+                    current.metadata if metadata is None else metadata,
+                    sort_keys=True,
+                    ensure_ascii=False,
+                    allow_nan=False,
+                ),
+                "artifact_id": (current.artifact_id if artifact_id is None else artifact_id),
+            }
+
+            if not values["name"]:
+                raise ValueError("Asset name cannot be empty.")
+
             connection.execute(
                 """
                 UPDATE project_assets
@@ -254,26 +289,24 @@ class AssetCatalog:
                     values["tags_json"],
                     values["metadata_json"],
                     values["artifact_id"],
-                    now,
+                    _timestamp(),
                     asset_id,
                 ),
             )
-            connection.commit()
 
         return self.get(asset_id)
 
     def remove_record(self, asset_id: str) -> None:
         """Remove catalog metadata without deleting the underlying file."""
 
-        with closing(self._connect()) as connection:
+        with self._connection(write=True) as connection:
             cursor = connection.execute(
                 "DELETE FROM project_assets WHERE asset_id = ?",
                 (asset_id,),
             )
-            connection.commit()
 
-        if cursor.rowcount == 0:
-            raise KeyError(f"Unknown asset: {asset_id}")
+            if cursor.rowcount == 0:
+                raise KeyError(f"Unknown asset: {asset_id}")
 
     @staticmethod
     def _from_row(row: sqlite3.Row, *, available: bool) -> AssetRecord:
@@ -325,6 +358,28 @@ class AssetCatalog:
             for record in records
         ]
 
+    @staticmethod
+    def _assert_asset_ids_available(
+        connection: sqlite3.Connection,
+        asset_ids: list[str],
+    ) -> None:
+        """Check duplicate and existing IDs using the supplied connection."""
+
+        seen: set[str] = set()
+
+        for asset_id in asset_ids:
+            if asset_id in seen:
+                raise ValueError(f"Duplicate asset ID in import: {asset_id}")
+            seen.add(asset_id)
+
+            row = connection.execute(
+                "SELECT 1 FROM project_assets WHERE asset_id = ?",
+                (asset_id,),
+            ).fetchone()
+
+            if row is not None:
+                raise ValueError(f"Asset ID already exists in the catalog: {asset_id}")
+
     def assert_asset_ids_available(self, asset_ids: list[str]) -> None:
         """Raise when any requested asset ID already exists."""
 
@@ -335,25 +390,19 @@ class AssetCatalog:
                 raise ValueError(f"Duplicate asset ID in import: {asset_id}")
             seen.add(asset_id)
 
-        with closing(self._connect()) as connection:
-            for asset_id in asset_ids:
-                row = connection.execute(
-                    "SELECT 1 FROM project_assets WHERE asset_id = ?",
-                    (asset_id,),
-                ).fetchone()
-
-                if row is not None:
-                    raise ValueError(f"Asset ID already exists in the catalog: {asset_id}")
+        with self._connection() as connection:
+            self._assert_asset_ids_available(connection, asset_ids)
 
     def import_project_records(
         self,
         project_id: str,
         records: list[dict[str, Any]],
     ) -> None:
-        """Import portable asset records transactionally.
+        """Import portable asset records in one serialized transaction.
 
-        Existing asset IDs are never overwritten. All records must belong
-        to the requested project.
+        Existing asset IDs are never overwritten. Identity checks and
+        inserts occur under the same write reservation, so two concurrent
+        imports cannot both pass a stale preflight check.
         """
 
         asset_ids: list[str] = []
@@ -363,10 +412,10 @@ class AssetCatalog:
                 raise ValueError("Asset record belongs to a different project.")
             asset_ids.append(record["id"])
 
-        self.assert_asset_ids_available(asset_ids)
+        try:
+            with self._connection(write=True) as connection:
+                self._assert_asset_ids_available(connection, asset_ids)
 
-        with closing(self._connect()) as connection:
-            try:
                 for record in records:
                     connection.execute(
                         """
@@ -415,12 +464,5 @@ class AssetCatalog:
                             record["updated_at"],
                         ),
                     )
-
-                connection.commit()
-
-            except sqlite3.IntegrityError as exc:
-                connection.rollback()
-                raise ValueError("An asset ID or catalog constraint prevented the import.") from exc
-            except Exception:
-                connection.rollback()
-                raise
+        except sqlite3.IntegrityError as exc:
+            raise ValueError("An asset ID or catalog constraint prevented the import.") from exc
