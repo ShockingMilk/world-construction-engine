@@ -779,6 +779,11 @@ class ProjectTransferService:
         except ValueError as exc:
             raise ValueError("External asset destination escapes the configured root.") from exc
 
+        # Asset-free projects do not need an external asset directory.
+        # Return before creating any external parent directories.
+        if not records:
+            return final_root, None, []
+
         try:
             relative_to_root = final_root.relative_to(external_root)
         except ValueError as exc:
@@ -796,9 +801,6 @@ class ProjectTransferService:
             else:
                 current.mkdir()
                 created_directories.append(current)
-
-        if not records:
-            return final_root, None, created_directories
 
         if final_root.exists() or final_root.is_symlink():
             raise FileExistsError(f"External asset destination already exists: {final_root}")
