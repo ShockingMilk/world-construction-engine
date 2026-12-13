@@ -12,6 +12,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+SQLITE_BUSY_TIMEOUT_SECONDS = 30
+
 TASK_STATUSES = {
     "queued",
     "running",
@@ -66,14 +68,32 @@ class TaskStore:
         self._initialize_database()
 
     @contextmanager
-    def _connection(self) -> Iterator[sqlite3.Connection]:
-        """Provide a transaction-scoped SQLite connection."""
+    def _connection(
+        self,
+        *,
+        write: bool = False,
+    ) -> Iterator[sqlite3.Connection]:
+        """Provide a transaction-scoped SQLite connection.
 
-        connection = sqlite3.connect(self.database_path)
+        Write transactions acquire their reservation before reading state.
+        This prevents competing writers from making decisions using the
+        same stale state.
+
+        Read operations retain SQLite's normal deferred transaction behavior.
+        """
+
+        connection = sqlite3.connect(
+            self.database_path,
+            timeout=SQLITE_BUSY_TIMEOUT_SECONDS,
+        )
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute(f"PRAGMA busy_timeout = {SQLITE_BUSY_TIMEOUT_SECONDS * 1000}")
 
         try:
+            if write:
+                connection.execute("BEGIN IMMEDIATE")
+
             yield connection
             connection.commit()
         except Exception:
@@ -83,7 +103,7 @@ class TaskStore:
             connection.close()
 
     def _initialize_database(self) -> None:
-        with self._connection() as connection:
+        with self._connection(write=True) as connection:
             connection.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS tasks (
@@ -159,7 +179,7 @@ class TaskStore:
         if len(dependency_ids) != len(set(dependency_ids)):
             raise ValueError("Task dependencies must be unique.")
 
-        with self._connection() as connection:
+        with self._connection(write=True) as connection:
             for dependency_id in dependency_ids:
                 dependency = connection.execute(
                     "SELECT id FROM tasks WHERE id = ?",
@@ -262,7 +282,7 @@ class TaskStore:
         if new_status not in TASK_STATUSES:
             raise ValueError(f"Invalid task status: {new_status}")
 
-        with self._connection() as connection:
+        with self._connection(write=True) as connection:
             row = connection.execute(
                 "SELECT status FROM tasks WHERE id = ?",
                 (task_id,),
@@ -316,7 +336,7 @@ class TaskStore:
 
         created_at = _timestamp()
 
-        with self._connection() as connection:
+        with self._connection(write=True) as connection:
             task = connection.execute(
                 "SELECT id FROM tasks WHERE id = ?",
                 (task_id,),
