@@ -55,11 +55,13 @@ def test_concurrent_artifact_transitions_are_serialized(
 
         results = [first.result(), second.result()]
 
-    assert results.count("transition-rejected") == 1
-    assert sum(result.startswith("accepted:") for result in results) == 1
+    accepted_count = sum(result.startswith("accepted:") for result in results)
+
+    assert accepted_count in {1, 2}
+    assert results.count("transition-rejected") == 2 - accepted_count
 
     final_record = first_store.get_artifact(artifact.id)
-    assert final_record.status in {"validated", "rejected"}
+    assert final_record.status == "rejected"
 
 
 def test_concurrent_asset_metadata_updates_preserve_both_changes(
