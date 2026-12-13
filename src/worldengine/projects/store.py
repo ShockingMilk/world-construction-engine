@@ -90,6 +90,86 @@ class ProjectStore:
 
         return self.get(manifest.project.id)
 
+    def register_new(
+        self,
+        manifest: ProjectManifest,
+        project_path: str | Path,
+    ) -> ProjectMetadata:
+        """Register a project only when its identity is not already present.
+
+        Unlike register(), this method never updates an existing row.
+        It is intended for import operations that must preserve existing
+        project registrations.
+        """
+
+        root = Path(project_path).expanduser().resolve()
+
+        try:
+            with closing(self._connect()) as connection:
+                connection.execute(
+                    """
+                    INSERT INTO projects (
+                        project_id,
+                        name,
+                        description,
+                        project_path,
+                        created_at,
+                        updated_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        manifest.project.id,
+                        manifest.project.name,
+                        manifest.project.description,
+                        str(root),
+                        manifest.project.created_at,
+                        manifest.project.updated_at,
+                    ),
+                )
+                connection.commit()
+        except sqlite3.IntegrityError as exc:
+            raise ValueError(f"Project ID is already registered: {manifest.project.id}") from exc
+
+        return self.get(manifest.project.id)
+
+    def assert_project_id_available(self, project_id: str) -> None:
+        """Raise when a project ID is already registered."""
+
+        with closing(self._connect()) as connection:
+            row = connection.execute(
+                "SELECT 1 FROM projects WHERE project_id = ?",
+                (project_id,),
+            ).fetchone()
+
+        if row is not None:
+            raise ValueError(f"Project ID is already registered: {project_id}")
+
+    def remove_if_matches(
+        self,
+        project_id: str,
+        project_path: str | Path,
+    ) -> bool:
+        """Remove a registration only if it still points to the given path.
+
+        This is a rollback helper. It avoids deleting a registration that
+        another operation may have changed after an import registered it.
+        """
+
+        expected_path = str(Path(project_path).expanduser().resolve())
+
+        with closing(self._connect()) as connection:
+            cursor = connection.execute(
+                """
+                DELETE FROM projects
+                WHERE project_id = ? AND project_path = ?
+                """,
+                (project_id, expected_path),
+            )
+            connection.commit()
+
+        return cursor.rowcount > 0
+
     def get(self, project_id: str) -> ProjectMetadata:
         """Retrieve one registered project."""
 

@@ -325,6 +325,26 @@ class AssetCatalog:
             for record in records
         ]
 
+    def assert_asset_ids_available(self, asset_ids: list[str]) -> None:
+        """Raise when any requested asset ID already exists."""
+
+        seen: set[str] = set()
+
+        for asset_id in asset_ids:
+            if asset_id in seen:
+                raise ValueError(f"Duplicate asset ID in import: {asset_id}")
+            seen.add(asset_id)
+
+        with closing(self._connect()) as connection:
+            for asset_id in asset_ids:
+                row = connection.execute(
+                    "SELECT 1 FROM project_assets WHERE asset_id = ?",
+                    (asset_id,),
+                ).fetchone()
+
+                if row is not None:
+                    raise ValueError(f"Asset ID already exists in the catalog: {asset_id}")
+
     def import_project_records(
         self,
         project_id: str,
@@ -336,12 +356,18 @@ class AssetCatalog:
         to the requested project.
         """
 
+        asset_ids: list[str] = []
+
+        for record in records:
+            if record.get("project_id") != project_id:
+                raise ValueError("Asset record belongs to a different project.")
+            asset_ids.append(record["id"])
+
+        self.assert_asset_ids_available(asset_ids)
+
         with closing(self._connect()) as connection:
             try:
                 for record in records:
-                    if record.get("project_id") != project_id:
-                        raise ValueError("Asset record belongs to a different project.")
-
                     connection.execute(
                         """
                         INSERT INTO project_assets (
@@ -392,6 +418,9 @@ class AssetCatalog:
 
                 connection.commit()
 
+            except sqlite3.IntegrityError as exc:
+                connection.rollback()
+                raise ValueError("An asset ID or catalog constraint prevented the import.") from exc
             except Exception:
                 connection.rollback()
                 raise
