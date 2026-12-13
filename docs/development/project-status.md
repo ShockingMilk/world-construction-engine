@@ -4,7 +4,7 @@
 **Repository:** `ShockingMilk/world-construction-engine`  
 **Development foundation:** `ShockingMilk/project-foundation`  
 **Status document:** Current development checkpoint  
-**Last checkpoint:** 2026-12-11
+**Last checkpoint:** 2026-12-12
 
 ---
 
@@ -203,21 +203,13 @@ The following milestones have been implemented and pushed to GitHub.
 - [x] Application service support.
 - [x] Migration and isolation tests.
 
-## 5. Current Milestone — Project Import and Export
+### 4.6 Project Import and Export
 
-**Status:** Implementation pushed; hardening and additional verification remain.
+**Status:** Complete, tested, documented, committed, and pushed.
 
-The initial portable project transfer implementation is present.
+The project transfer implementation supports portable project archives with identity preservation, asset integrity verification, safe extraction, collision prevention, and project-local or external asset storage.
 
-The latest user-confirmed full test run reported:
-
-```text
-156 passed in 1.78s
-```
-
-The corresponding implementation was pushed to GitHub.
-
-### 5.1 Implemented functionality
+Implemented functionality:
 
 - [x] ZIP-based project archive.
 - [x] Versioned transfer index.
@@ -230,88 +222,92 @@ The corresponding implementation was pushed to GitHub.
 - [x] Project identity preservation.
 - [x] Asset identity and metadata preservation.
 - [x] Project-local asset restoration.
-- [x] Staging directory for import.
-- [x] Basic rollback behavior.
-- [x] Archive path validation.
+- [x] External managed-storage imports.
+- [x] Existing project registration collision protection.
+- [x] Asset ID collision preflight.
+- [x] Create-only project registration during import.
+- [x] Catalog import rollback handling.
+- [x] Compensating cleanup for failed imports.
+- [x] Safe archive path validation.
 - [x] Duplicate archive entry detection.
-- [x] Symbolic-link rejection.
+- [x] Symbolic-link and special-file rejection.
+- [x] Archive resource and compression limits.
+- [x] Manifest and archive membership validation.
+- [x] External destination validation.
+- [x] Failure-recovery tests.
+- [x] Architecture documentation updated.
 
-### 5.2 Outstanding hardening
+**Verification checkpoint — 2026-12-12**
 
-The following items remain unresolved or require additional verification.
-
-- [ ] Reject duplicate project IDs before extraction or installation.
-- [ ] Ensure existing project registrations cannot be overwritten during import.
-- [ ] Ensure rollback only removes records created by the current import.
-- [ ] Preflight asset ID collisions.
-- [ ] Provide clear asset catalog collision errors.
-- [ ] Verify catalog rollback behavior.
-- [ ] Implement external-storage imports.
-- [ ] Ensure external storage is configured and available before installation.
-- [ ] Ensure failed imports do not leave partial external files.
-- [ ] Strengthen ZIP entry validation and resource limits.
-- [ ] Verify failure recovery at each import stage.
-- [ ] Add tests for duplicate identities, asset collisions, external storage, and failed-import recovery.
-- [ ] Review and update `docs/architecture/project-transfer.md` to match the final implementation.
-
-### 5.3 Current source files requiring review
-
-The next implementation review should begin with:
+The user confirmed the following local results:
 
 ```text
-src/worldengine/application/project_transfer.py
-src/worldengine/projects/store.py
-src/worldengine/assets/catalog.py
-src/worldengine/assets/storage.py
-tests/test_project_transfer.py
+164 tests passed
+Ruff checks: passed
+Git checks: passed
+Changes: committed and pushed
 ```
 
-Inspect any additional relevant files as needed.
+The implementation and associated hardening changes are on GitHub.
 
-Do not assume the current implementation has changed since the last confirmed source review. Fetch or inspect the current files before modifying them.
+The transfer implementation uses coordinated validation and compensating rollback across the project registration and asset catalog boundaries. These operations should not be described as one atomic cross-service database transaction.
 
-### 5.4 Completion criteria
-
-Project Import and Export is complete only when:
-
-- Project and asset identities are preserved.
-- Existing records cannot be overwritten accidentally.
-- Failed imports leave no partial project or asset state.
-- Both project-local and external managed storage work correctly.
-- Asset integrity is verified.
-- Archive path and file-type validation are robust.
-- Existing project and engine data remain untouched.
-- Automated tests cover normal operation, invalid archives, collisions, and recovery.
-- Documentation accurately describes implemented behavior.
-- The full test and quality-check suite passes.
-- Changes are pushed to GitHub.
-
-## 6. Next Milestones
-
-The following sequence is approved as the current development direction.
-
-### 6.1 API Stabilization
+## 5. Next Milestone — API Stabilization
 
 **Status:** Not started.
 
 Purpose: establish stable application-service contracts before adding additional interfaces.
 
-Expected work:
+The shared application service layer is the foundation for the CLI, future GUI, and API. Stabilizing its contracts now reduces the risk of duplicating business logic or exposing unstable internal implementation details.
 
-- Review existing application service boundaries.
-- Identify unstable or inconsistent method signatures.
-- Establish consistent request and response models.
-- Define error and validation boundaries.
-- Review database transaction and concurrency expectations.
-- Define project and workspace context handling.
-- Establish an API boundary that does not bypass application services.
-- Prepare the application layer for independent API process use.
-- Add contract and integration tests.
-- Update architecture documentation.
+### 5.1 Initial review
+
+Begin by inspecting:
+
+- `src/worldengine/application/`
+- `src/worldengine/projects/`
+- `src/worldengine/assets/`
+- `src/worldengine/construction/`
+- `src/worldengine/tasks/`
+- `src/worldengine/artifacts/`
+- Relevant models and service tests.
+- Application architecture documentation.
+
+Inspect the actual current repository before proposing changes.
+
+### 5.2 Expected work
+
+- [ ] Review existing application service boundaries.
+- [ ] Identify unstable or inconsistent method signatures.
+- [ ] Establish consistent request and response models.
+- [ ] Define error and validation boundaries.
+- [ ] Review database transaction and concurrency expectations.
+- [ ] Define project and workspace context handling.
+- [ ] Establish an API boundary that does not bypass application services.
+- [ ] Prepare the application layer for independent API process use.
+- [ ] Add contract and integration tests.
+- [ ] Update architecture documentation.
 
 The API framework and transport design should be evaluated rather than assumed.
 
-### 6.2 Desktop GUI Proof of Concept
+### 5.3 Important design constraints
+
+API stabilization must not:
+
+- Duplicate existing application-service business logic.
+- Introduce API-specific versions of project or asset operations.
+- Couple the core application layer to a particular HTTP framework.
+- Expose internal database implementation details as public contracts.
+- Weaken project isolation or workspace boundaries.
+- Introduce breaking changes without a compatibility plan.
+
+The application service layer should remain usable by the CLI, GUI, and future API independently.
+
+## 6. Later Milestones
+
+The following are future areas, not part of the immediate milestone.
+
+### 6.1 Desktop GUI Proof of Concept
 
 **Status:** Not started.
 
@@ -352,7 +348,7 @@ Evaluate:
 
 A GUI proof of concept should demonstrate real application-service workflows rather than becoming a disconnected mockup.
 
-### 6.3 Later Development Areas
+### 6.2 Later Development Areas
 
 These are future areas, not part of the immediate milestones:
 
@@ -468,18 +464,19 @@ At the end of a development milestone:
 
 ## 11. Current Next Action
 
-Continue Project Import and Export hardening.
+Begin API Stabilization.
 
-Start by reviewing:
+Start with a source and architecture review of the existing application service layer.
 
-```text
-src/worldengine/application/project_transfer.py
-src/worldengine/projects/store.py
-src/worldengine/assets/catalog.py
-src/worldengine/assets/storage.py
-tests/test_project_transfer.py
-```
+Prioritize:
 
-Prioritize collision prevention, safe rollback, external-storage imports, and failure-recovery tests.
+1. Consistent service contracts.
+2. Request and response model boundaries.
+3. Error handling and validation conventions.
+4. Project and workspace context.
+5. Database transaction and concurrency expectations.
+6. API independence from the core application implementation.
 
-Do not begin API stabilization until the Project Import and Export completion criteria have been satisfied and confirmed.
+Do not begin GUI framework implementation or API transport implementation until the service contract review has established the appropriate boundaries.
+
+The completed Project Import and Export milestone provides the project portability foundation needed by future interfaces. API Stabilization is the next step toward making those capabilities safely accessible to the GUI and external integrations.
