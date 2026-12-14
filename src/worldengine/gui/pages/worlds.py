@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -26,25 +28,36 @@ from worldengine.application import (
     ApplicationContext,
     ProjectContractAdapter,
 )
+from worldengine.config import Settings
 from worldengine.gui.state import ProjectSelection
 
 
 class ProjectDialog(QDialog):
-    """Collect explicit project creation details."""
+    """Collect and validate explicit project creation details."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        settings: Settings | None = None,
+    ) -> None:
         super().__init__(parent)
+
         self.setWindowTitle("Create WCE Project")
-        self.setMinimumWidth(480)
+        self.setMinimumWidth(520)
 
         layout = QFormLayout(self)
 
         self.name_input = QLineEdit()
+        self.name_input.setPlaceholderText("Enter a project name")
+
         self.description_input = QPlainTextEdit()
-        self.description_input.setMaximumHeight(100)
+        self.description_input.setPlaceholderText("Optional description of this world or project")
+        self.description_input.setMaximumHeight(90)
 
         path_row = QHBoxLayout()
+
         self.path_input = QLineEdit()
+        self.path_input.setPlaceholderText("Choose an empty directory for the project")
 
         browse = QPushButton("Browse…")
         browse.clicked.connect(self._browse)
@@ -56,20 +69,56 @@ class ProjectDialog(QDialog):
         self.storage_mode.addItem("Project-local assets", "project")
         self.storage_mode.addItem("External managed assets", "external")
 
-        layout.addRow("Project name", self.name_input)
-        layout.addRow("Description", self.description_input)
-        layout.addRow("Project directory", path_row)
-        layout.addRow("Asset storage", self.storage_mode)
+        self.storage_information = QLabel()
+        self.storage_information.setWordWrap(True)
+
+        external_root = None if settings is None else settings.external_storage_root
+
+        external_available = (
+            external_root is not None
+            and external_root.is_dir()
+            and os.access(external_root, os.W_OK)
+        )
+
+        if external_available:
+            self.storage_information.setText(f"External storage is configured:\n{external_root}")
+        else:
+            external_item = self.storage_mode.model().item(1)
+            if external_item is not None:
+                external_item.setEnabled(False)
+                external_item.setToolTip(
+                    "Configure an existing, writable "
+                    "storage.external_storage_root in WCE YAML configuration."
+                )
+
+            self.storage_information.setText(
+                "External managed storage is unavailable. To enable it, "
+                "configure storage.external_storage_root in your WCE YAML "
+                "configuration and ensure the directory exists and is writable. "
+                "Project-local storage is available now."
+            )
+
+        self.required_information = QLabel("* Required fields. Description is optional.")
+        self.required_information.setWordWrap(True)
+
+        layout.addRow("Project name *", self.name_input)
+        layout.addRow("Description (optional)", self.description_input)
+        layout.addRow("Project directory *", path_row)
+        layout.addRow("Asset storage *", self.storage_mode)
+        layout.addRow("", self.storage_information)
+        layout.addRow("", self.required_information)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
-        buttons.accepted.connect(self.accept)
+        buttons.accepted.connect(self._accept)
         buttons.rejected.connect(self.reject)
 
         layout.addRow(buttons)
 
     def _browse(self) -> None:
+        """Choose a parent directory and suggest a project folder."""
+
         selected = QFileDialog.getExistingDirectory(
             self,
             "Choose project parent directory",
@@ -77,7 +126,12 @@ class ProjectDialog(QDialog):
 
         if selected:
             project_name = self.name_input.text().strip()
-            self.path_input.setText(str(Path(selected) / project_name))
+            if project_name:
+                destination = Path(selected) / project_name
+            else:
+                destination = Path(selected)
+
+            self.path_input.setText(str(destination))
 
     def values(self) -> tuple[str, str, Path, str]:
         """Return validated project creation values."""
@@ -88,14 +142,32 @@ class ProjectDialog(QDialog):
         storage_mode = str(self.storage_mode.currentData())
 
         if not name:
-            raise ValueError("A project name is required.")
+            raise ValueError("Project name is required.")
 
         if not path_text:
             raise ValueError("Choose a project directory.")
 
+        if storage_mode not in {"project", "external"}:
+            raise ValueError("Choose a valid asset storage mode.")
+
         path = Path(path_text).expanduser()
 
         return name, description, path, storage_mode
+
+    def _accept(self) -> None:
+        """Validate form values without closing on validation errors."""
+
+        try:
+            self.values()
+        except ValueError as exc:
+            QMessageBox.warning(
+                self,
+                "Project Details Required",
+                str(exc),
+            )
+            return
+
+        self.accept()
 
 
 class WorldsPage(QWidget):
@@ -110,10 +182,6 @@ class WorldsPage(QWidget):
 
         self.context = context
         self.selection = selection
-
-        # Keep project persistence lazy. Accessing context.project_service
-        # initializes the project store, so defer adapter construction until
-        # the user performs an operation that actually needs it.
         self._projects: ProjectContractAdapter | None = None
 
         layout = QVBoxLayout(self)
@@ -151,7 +219,6 @@ class WorldsPage(QWidget):
 
         self.details = QLabel("Select a project to inspect its details.")
         self.details.setWordWrap(True)
-
         layout.addWidget(self.details)
 
         self.create_button.clicked.connect(self.create_project)
@@ -160,11 +227,9 @@ class WorldsPage(QWidget):
         self.inspect_button.clicked.connect(self.inspect_selected)
         self.edit_button.clicked.connect(self.edit_selected)
         self.unregister_button.clicked.connect(self.unregister_selected)
-
         self.table.itemSelectionChanged.connect(self._selection_changed)
 
-        # Do not refresh here. Loading the project list would initialize
-        # persistence during GUI startup.
+        # Preserve lazy persistence initialization during application startup.
         self.details.setText(
             "Select Refresh to load projects registered with this WCE installation."
         )
@@ -203,7 +268,7 @@ class WorldsPage(QWidget):
 
             for column, value in enumerate(values):
                 item = QTableWidgetItem(str(value))
-                item.setData(32, project.project_id)
+                item.setData(Qt.ItemDataRole.UserRole, project.project_id)
                 self.table.setItem(row, column, item)
 
         self.table.resizeColumnsToContents()
@@ -214,10 +279,8 @@ class WorldsPage(QWidget):
 
         project_id = self.selection.project_id
 
-        if project_id is None:
-            return
-
-        self._select_project(project_id)
+        if project_id is not None:
+            self._select_project(project_id)
 
     def _selected_project_id(self) -> str | None:
         """Return the selected project ID, if any."""
@@ -228,7 +291,6 @@ class WorldsPage(QWidget):
             return None
 
         item = self.table.item(row, 1)
-
         return None if item is None else item.text()
 
     def _selection_changed(self) -> None:
@@ -255,24 +317,33 @@ class WorldsPage(QWidget):
         )
 
     def create_project(self) -> None:
-        """Create and register a new project."""
+        """Create a project while retaining dialog values after service errors."""
 
-        dialog = ProjectDialog(self)
+        dialog = ProjectDialog(self, self.context.settings)
+        project = None
 
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
+        while dialog.exec() == QDialog.DialogCode.Accepted:
+            try:
+                name, description, path, storage_mode = dialog.values()
 
-        try:
-            name, description, path, storage_mode = dialog.values()
+                project = self.projects.create(
+                    path,
+                    name=name,
+                    description=description,
+                    storage_mode=storage_mode,
+                )
+                break
 
-            project = self.projects.create(
-                path,
-                name=name,
-                description=description,
-                storage_mode=storage_mode,
-            )
-        except Exception as exc:
-            self._show_error("Unable to create project", exc)
+            except Exception as exc:
+                QMessageBox.warning(
+                    self,
+                    "Unable to Create Project",
+                    f"{exc}\n\n"
+                    "Your entries have been retained. Correct the details "
+                    "or choose Cancel to stop.",
+                )
+
+        if project is None:
             return
 
         self.selection.select(project)
@@ -339,16 +410,13 @@ class WorldsPage(QWidget):
         manifest = result.manifest or {}
         project_data = manifest.get("project", {})
 
-        blueprints = result.blueprint_directory or "Unavailable"
-        assets = result.asset_directory or "Unavailable"
-
         lines = [
             f"Project: {result.project.name}",
             f"Project ID: {result.project.project_id}",
             f"Location: {result.project.project_path}",
-            f"Valid: {'Yes' if result.valid else 'No'}",
-            f"Blueprint directory: {blueprints}",
-            f"Asset directory: {assets}",
+            f"Project valid: {'Yes' if result.valid else 'No'}",
+            f"Blueprint directory: {result.blueprint_directory or 'Unavailable'}",
+            f"Asset directory: {result.asset_directory or 'Unavailable'}",
             f"Description: {project_data.get('description', '')}",
         ]
 
@@ -386,36 +454,39 @@ class WorldsPage(QWidget):
         description = QPlainTextEdit(current.description)
         description.setMaximumHeight(100)
 
-        form.addRow("Name", name)
-        form.addRow("Description", description)
+        form.addRow("Name *", name)
+        form.addRow("Description (optional)", description)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
         )
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
-
         form.addRow(buttons)
 
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
+        while dialog.exec() == QDialog.DialogCode.Accepted:
+            if not name.text().strip():
+                QMessageBox.warning(
+                    dialog,
+                    "Invalid Name",
+                    "Project name cannot be empty.",
+                )
+                continue
 
-        if not name.text().strip():
-            QMessageBox.warning(
-                self,
-                "Invalid Name",
-                "Project name cannot be empty.",
-            )
-            return
-
-        try:
-            updated = self.projects.update(
-                project_id,
-                name=name.text().strip(),
-                description=description.toPlainText().strip(),
-            )
-        except Exception as exc:
-            self._show_error("Unable to update project", exc)
+            try:
+                updated = self.projects.update(
+                    project_id,
+                    name=name.text().strip(),
+                    description=description.toPlainText().strip(),
+                )
+                break
+            except Exception as exc:
+                QMessageBox.warning(
+                    dialog,
+                    "Unable to Update Project",
+                    str(exc),
+                )
+        else:
             return
 
         self.selection.select(updated)
@@ -457,7 +528,6 @@ class WorldsPage(QWidget):
             self.selection.select(None)
 
         self.details.setText("Project registration removed. Project files were preserved.")
-
         self.refresh()
 
     def _show_error(self, title: str, error: Exception) -> None:

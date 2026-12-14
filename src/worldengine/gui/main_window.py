@@ -160,6 +160,8 @@ class MainWindow(QMainWindow):
         return container
 
     def navigate_to(self, page_id: str) -> None:
+        """Display the requested application page."""
+
         if page_id not in self.pages:
             raise ValueError(f"Unknown application page: {page_id}")
 
@@ -175,6 +177,8 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"Viewing {title}", 3000)
 
     def _apply_style(self) -> None:
+        """Apply the shared desktop visual theme."""
+
         self.setStyleSheet(
             """
             QWidget {
@@ -219,12 +223,17 @@ class MainWindow(QMainWindow):
 
             #sidebar QToolButton:hover {
                 background-color: #354456;
+                color: #ffffff;
             }
 
             #sidebar QToolButton:checked {
                 background-color: #405b77;
                 color: #ffffff;
                 font-weight: 600;
+            }
+
+            #sidebar QToolButton:focus {
+                border: 2px solid #8bb9e8;
             }
 
             #pageTitle {
@@ -245,11 +254,31 @@ class MainWindow(QMainWindow):
             QPushButton {
                 min-height: 30px;
                 padding: 4px 10px;
+                color: #202a36;
+                background-color: #ffffff;
+                border: 1px solid #c7d0da;
+                border-radius: 4px;
+            }
+
+            QPushButton:hover {
+                background-color: #e8eef5;
+                color: #172b4d;
+            }
+
+            QPushButton:pressed {
+                background-color: #d5e1ee;
+                color: #172b4d;
+            }
+
+            QPushButton:disabled {
+                color: #8793a0;
+                background-color: #edf0f3;
             }
 
             QPushButton:focus,
             QToolButton:focus,
-            QComboBox:focus {
+            QComboBox:focus,
+            QLineEdit:focus {
                 border: 2px solid #4b83b5;
             }
 
@@ -258,6 +287,66 @@ class MainWindow(QMainWindow):
             QComboBox,
             QLineEdit {
                 background-color: #ffffff;
+                color: #202a36;
+                selection-background-color: #cfe2f5;
+                selection-color: #172b4d;
+            }
+
+            QComboBox {
+                min-height: 28px;
+                padding: 3px 8px;
+                border: 1px solid #c7d0da;
+                border-radius: 4px;
+            }
+
+            QComboBox::drop-down {
+                width: 24px;
+                border-left: 1px solid #c7d0da;
+            }
+
+            QComboBox QAbstractItemView {
+                background-color: #ffffff;
+                color: #202a36;
+                selection-background-color: #dbeafe;
+                selection-color: #172b4d;
+                border: 1px solid #aeb9c5;
+                outline: none;
+            }
+
+            QComboBox QAbstractItemView::item {
+                min-height: 26px;
+                padding: 4px 8px;
+                color: #202a36;
+                background-color: #ffffff;
+            }
+
+            QComboBox QAbstractItemView::item:hover {
+                color: #172b4d;
+                background-color: #e4edf7;
+            }
+
+            QComboBox QAbstractItemView::item:selected {
+                color: #172b4d;
+                background-color: #dbeafe;
+            }
+
+            QComboBox QAbstractItemView::item:disabled {
+                color: #929ba5;
+                background-color: #f1f3f5;
+            }
+
+            QTableWidget {
+                gridline-color: #e1e6eb;
+                alternate-background-color: #f7f9fb;
+            }
+
+            QHeaderView::section {
+                background-color: #e9edf2;
+                color: #263545;
+                padding: 6px;
+                border: none;
+                border-bottom: 1px solid #c7d0da;
+                font-weight: 600;
             }
             """
         )

@@ -43,7 +43,7 @@ class ProjectService:
         description: str = "",
         storage_mode: str = "project",
     ) -> ProjectMetadata:
-        """Create a project at an explicitly selected filesystem location."""
+        """Create a project with its standard directories and registration."""
 
         if storage_mode not in {"project", "external"}:
             raise ValueError("Storage mode must be 'project' or 'external'.")
@@ -55,10 +55,7 @@ class ProjectService:
                 raise NotADirectoryError(f"Project path is not a directory: {root}")
             if any(root.iterdir()):
                 raise FileExistsError(f"Project directory must be empty before creation: {root}")
-        else:
-            root.mkdir(parents=True, exist_ok=False)
 
-        root = root.resolve()
         manifest = ProjectManifest(
             project={
                 "name": name,
@@ -67,12 +64,59 @@ class ProjectService:
             assets={"storage_mode": storage_mode},
         )
 
+        # Validate external storage before creating anything in the project.
+        # This prevents registration of projects that cannot use their
+        # selected asset-storage mode.
+        asset_root = self.storage.project_asset_root(root, manifest)
+
+        root_created = False
+        asset_root_existed = asset_root.exists()
+
         try:
+            if not root.exists():
+                root.mkdir(parents=True, exist_ok=False)
+                root_created = True
+
+            root = root.resolve()
+            blueprint_root = root / manifest.blueprints.directory
+
             write_project_manifest(root, manifest, overwrite=False)
+
+            blueprint_root.mkdir(parents=True, exist_ok=True)
+            self.storage.ensure_project_asset_root(root, manifest)
+
             return self.store.register(manifest, root)
+
         except Exception:
-            manifest_path = root / "wce-project.yaml"
-            manifest_path.unlink(missing_ok=True)
+            # Compensate for filesystem changes made during creation.
+            (root / "wce-project.yaml").unlink(missing_ok=True)
+
+            if "blueprint_root" in locals():
+                try:
+                    blueprint_root.rmdir()
+                except OSError:
+                    pass
+
+            if not asset_root_existed:
+                try:
+                    asset_root.rmdir()
+                except OSError:
+                    pass
+
+                # For external storage, the project-specific parent may
+                # also have been created by ensure_project_asset_root().
+                if storage_mode == "external":
+                    try:
+                        asset_root.parent.rmdir()
+                    except OSError:
+                        pass
+
+            if root_created:
+                try:
+                    root.rmdir()
+                except OSError:
+                    pass
+
             raise
 
     def open(self, project_path: str | Path) -> ProjectMetadata:
@@ -94,7 +138,7 @@ class ProjectService:
         return self.store.list()
 
     def inspect(self, project_id: str) -> dict[str, Any]:
-        """Return project metadata and filesystem validation results."""
+        """Inspect project structure and asset storage independently."""
 
         project = self.store.get(project_id)
 
@@ -103,24 +147,37 @@ class ProjectService:
                 "project": project,
                 "valid": False,
                 "errors": ["Registered project directory is unavailable."],
+                "blueprint_valid": False,
+                "blueprint_errors": ["Registered project directory is unavailable."],
+                "asset_storage_valid": False,
+                "asset_storage_errors": [],
                 "blueprint_directory": None,
                 "asset_directory": None,
+                "manifest": None,
             }
 
         root = Path(project.project_path)
         manifest = load_project_manifest(root)
-        errors = self._validate_project_directories(root, manifest)
+
+        blueprint_errors = self._validate_project_directories(root, manifest)
+        asset_errors: list[str] = []
+        asset_root: Path | None = None
 
         try:
             asset_root = self.storage.project_asset_root(root, manifest)
         except (OSError, ValueError) as exc:
-            asset_root = None
-            errors.append(str(exc))
+            asset_errors.append(str(exc))
+
+        errors = [*blueprint_errors, *asset_errors]
 
         return {
             "project": project,
             "valid": not errors,
             "errors": errors,
+            "blueprint_valid": not blueprint_errors,
+            "blueprint_errors": blueprint_errors,
+            "asset_storage_valid": not asset_errors,
+            "asset_storage_errors": asset_errors,
             "blueprint_directory": str(root / manifest.blueprints.directory),
             "asset_directory": None if asset_root is None else str(asset_root),
             "manifest": manifest,

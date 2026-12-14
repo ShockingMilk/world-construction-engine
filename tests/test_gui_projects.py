@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 pytest.importorskip("PySide6")
@@ -9,10 +11,10 @@ pytest.importorskip("PySide6")
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from worldengine.application import create_application_context
-from worldengine.config import EngineConfig, Settings
+from worldengine.config import EngineConfig, Settings, StorageConfig
 from worldengine.gui.main_window import MainWindow
 from worldengine.gui.pages.blueprints import BlueprintsPage
-from worldengine.gui.pages.worlds import WorldsPage
+from worldengine.gui.pages.worlds import ProjectDialog, WorldsPage
 
 
 @pytest.fixture(scope="session")
@@ -88,7 +90,7 @@ def test_project_create_and_blueprint_directory_discovery(
     window.project_selection.select(project)
 
     blueprint_directory = project_path / "blueprints"
-    blueprint_directory.mkdir()
+    assert blueprint_directory.is_dir()
 
     blueprint_path = blueprint_directory / "example.yaml"
     blueprint_path.write_text(
@@ -128,7 +130,7 @@ def test_blueprint_validation_and_plan_preview_are_read_only(
     window.project_selection.select(project)
 
     blueprint_directory = project_path / "blueprints"
-    blueprint_directory.mkdir()
+    assert blueprint_directory.is_dir()
 
     blueprint_path = blueprint_directory / "preview.yaml"
     blueprint_path.write_text(
@@ -172,7 +174,7 @@ def test_invalid_blueprint_is_reported_without_crashing(
     window.project_selection.select(project)
 
     blueprint_directory = project_path / "blueprints"
-    blueprint_directory.mkdir()
+    assert blueprint_directory.is_dir()
 
     (blueprint_directory / "invalid.yaml").write_text(
         "not_a_valid_blueprint: true\n",
@@ -184,3 +186,158 @@ def test_invalid_blueprint_is_reported_without_crashing(
     blueprints._validate_path(blueprint_directory / "invalid.yaml")
 
     assert "validation failed" in blueprints.output.toPlainText().lower()
+
+
+def test_project_creation_dialog_explains_required_fields(
+    window: MainWindow,
+) -> None:
+    dialog = ProjectDialog(settings=window.context.settings)
+
+    assert "Required fields" in dialog.required_information.text()
+    assert "Project name" in dialog.name_input.placeholderText() or (
+        dialog.name_input.placeholderText() == "Enter a project name"
+    )
+    assert dialog.storage_mode.currentData() == "project"
+
+
+def test_external_storage_option_is_disabled_without_configuration(
+    window: MainWindow,
+) -> None:
+    dialog = ProjectDialog(settings=window.context.settings)
+
+    external_item = dialog.storage_mode.model().item(1)
+
+    assert external_item is not None
+    assert not external_item.isEnabled()
+
+
+def test_project_creation_creates_standard_directories(
+    window: MainWindow,
+    tmp_path,
+) -> None:
+    project_path = tmp_path / "Standard World"
+
+    window.context.project_service.create(
+        project_path,
+        name="Standard World",
+    )
+
+    assert project_path.is_dir()
+    assert (project_path / "wce-project.yaml").is_file()
+    assert (project_path / "blueprints").is_dir()
+    assert (project_path / "assets").is_dir()
+
+
+def test_external_project_creation_requires_configured_storage(
+    window: MainWindow,
+    tmp_path,
+) -> None:
+    project_path = tmp_path / "External World"
+
+    with pytest.raises(ValueError, match="no external storage root is configured"):
+        window.context.project_service.create(
+            project_path,
+            name="External World",
+            storage_mode="external",
+        )
+
+    assert not project_path.exists()
+
+
+def test_external_project_creation_uses_configured_storage(
+    tmp_path,
+    qt_application: QApplication,
+) -> None:
+    external_root = tmp_path / "external-storage"
+    external_root.mkdir()
+
+    settings = Settings(
+        config=EngineConfig(
+            storage=StorageConfig(
+                external_storage_root=external_root,
+            )
+        ),
+        project_root=tmp_path,
+        config_path=None,
+    )
+
+    context = create_application_context(settings)
+    project_path = tmp_path / "External World"
+
+    project = context.project_service.create(
+        project_path,
+        name="External World",
+        storage_mode="external",
+    )
+
+    inspection = context.project_service.inspect(project.project_id)
+
+    assert inspection["valid"]
+    assert inspection["blueprint_valid"]
+    assert inspection["asset_storage_valid"]
+    assert (project_path / "blueprints").is_dir()
+    assert inspection["asset_directory"] is not None
+    assert Path(inspection["asset_directory"]).is_dir()
+
+
+def test_blueprint_discovery_survives_unavailable_external_storage(
+    tmp_path,
+    qt_application: QApplication,
+) -> None:
+    external_root = tmp_path / "external-storage"
+    external_root.mkdir()
+
+    settings = Settings(
+        config=EngineConfig(
+            storage=StorageConfig(
+                external_storage_root=external_root,
+            )
+        ),
+        project_root=tmp_path,
+        config_path=None,
+    )
+
+    context = create_application_context(settings)
+    window = MainWindow(context)
+
+    try:
+        project_path = tmp_path / "External Blueprint World"
+
+        project = context.project_service.create(
+            project_path,
+            name="External Blueprint World",
+            storage_mode="external",
+        )
+
+        blueprint_path = project_path / "blueprints" / "world.yaml"
+        blueprint_path.write_text(
+            """
+schema_version: "1.0"
+id: external-blueprint-world
+name: External Blueprint World
+description: Blueprint discovery with unavailable external storage.
+units: metric
+regions: []
+""".strip(),
+            encoding="utf-8",
+        )
+
+        # Simulate the external drive becoming unavailable after creation.
+        unavailable_root = tmp_path / "external-storage-offline"
+        external_root.rename(unavailable_root)
+
+        window.project_selection.select(window.pages["worlds"].projects.get(project.project_id))
+
+        blueprints = window.pages["blueprints"]
+        blueprints.refresh()
+
+        assert blueprints.blueprint_combo.count() == 1
+        assert blueprints.blueprint_combo.currentText() == "world.yaml"
+
+        output = blueprints.output.toPlainText().lower()
+
+        assert "asset storage warning" in output
+        assert "external storage is unavailable" in output
+    finally:
+        window.close()
+        window.deleteLater()
