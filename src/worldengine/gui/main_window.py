@@ -15,8 +15,11 @@ from PySide6.QtWidgets import (
 )
 
 from worldengine.application import ApplicationContext
+from worldengine.gui.pages.blueprints import BlueprintsPage
 from worldengine.gui.pages.home import HomePage
 from worldengine.gui.pages.placeholder import PlaceholderPage
+from worldengine.gui.pages.worlds import WorldsPage
+from worldengine.gui.state import ProjectSelection
 
 
 class MainWindow(QMainWindow):
@@ -35,6 +38,7 @@ class MainWindow(QMainWindow):
         super().__init__()
 
         self.context = context
+        self.project_selection = ProjectSelection()
         self.navigation_buttons: dict[str, QToolButton] = {}
         self.pages: dict[str, QWidget] = {}
 
@@ -47,8 +51,6 @@ class MainWindow(QMainWindow):
         self.navigate_to("overview")
 
     def _build_interface(self) -> None:
-        """Construct the main application layout."""
-
         central_widget = QWidget()
         central_widget.setObjectName("centralWidget")
 
@@ -56,19 +58,13 @@ class MainWindow(QMainWindow):
         root_layout.setContentsMargins(0, 0, 0, 0)
         root_layout.setSpacing(0)
 
-        sidebar = self._build_sidebar()
-        content = self._build_content()
-
-        root_layout.addWidget(sidebar)
-        root_layout.addWidget(content, 1)
+        root_layout.addWidget(self._build_sidebar())
+        root_layout.addWidget(self._build_content(), 1)
 
         self.setCentralWidget(central_widget)
-
         self.statusBar().showMessage("Ready")
 
     def _build_sidebar(self) -> QWidget:
-        """Build the primary application navigation."""
-
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
         sidebar.setFixedWidth(210)
@@ -97,10 +93,6 @@ class MainWindow(QMainWindow):
             button.setCheckable(True)
             button.setAutoExclusive(False)
             button.setMinimumHeight(42)
-            button.setSizePolicy(
-                button.sizePolicy().horizontalPolicy(),
-                button.sizePolicy().verticalPolicy(),
-            )
             button.clicked.connect(
                 lambda checked=False, selected=page_id: self.navigate_to(selected)
             )
@@ -110,15 +102,13 @@ class MainWindow(QMainWindow):
 
         layout.addStretch()
 
-        version_label = QLabel("Desktop Preview")
-        version_label.setObjectName("sidebarFooter")
-        layout.addWidget(version_label)
+        footer = QLabel("Desktop Preview")
+        footer.setObjectName("sidebarFooter")
+        layout.addWidget(footer)
 
         return sidebar
 
     def _build_content(self) -> QWidget:
-        """Build the main page container."""
-
         container = QWidget()
         container.setObjectName("contentArea")
 
@@ -132,79 +122,59 @@ class MainWindow(QMainWindow):
         self.page_stack = QStackedWidget()
         self.page_stack.setObjectName("pageStack")
 
-        for page_id, title in self.PAGE_DEFINITIONS:
-            if page_id == "overview":
-                page = HomePage(self.context)
-            else:
-                page = PlaceholderPage(
-                    title=title,
-                    description=self._page_description(page_id),
-                    milestone=self._page_milestone(page_id),
-                )
+        self.pages = {
+            "overview": HomePage(self.context),
+            "worlds": WorldsPage(self.context, self.project_selection),
+            "blueprints": BlueprintsPage(self.context, self.project_selection),
+            "assets": PlaceholderPage(
+                title="Asset Library",
+                description=(
+                    "Browse project assets, inspect metadata, import files, "
+                    "and verify file integrity."
+                ),
+                milestone="Stage 5",
+            ),
+            "construction": PlaceholderPage(
+                title="Construction",
+                description=(
+                    "Review persistent construction plans, task progress, "
+                    "artifacts, and reconciliation history."
+                ),
+                milestone="Stage 5",
+            ),
+            "settings": PlaceholderPage(
+                title="Settings",
+                description=(
+                    "Review and manage application, workspace, storage, and registry configuration."
+                ),
+                milestone="Stage 6",
+            ),
+        }
 
-            self.pages[page_id] = page
-            self.page_stack.addWidget(page)
+        for page_id, _ in self.PAGE_DEFINITIONS:
+            self.page_stack.addWidget(self.pages[page_id])
 
         layout.addWidget(self.page_title)
         layout.addWidget(self.page_stack, 1)
 
         return container
 
-    @staticmethod
-    def _page_description(page_id: str) -> str:
-        descriptions = {
-            "worlds": (
-                "Create, open, inspect, and manage independent WCE projects. "
-                "Project workflows are being integrated in the next milestone."
-            ),
-            "blueprints": (
-                "Browse authoritative world blueprints, validate documents, "
-                "and preview deterministic construction plans."
-            ),
-            "assets": ("Organize project assets, inspect metadata, and verify file integrity."),
-            "construction": (
-                "Review construction plans, task progress, artifacts, and project history."
-            ),
-            "settings": ("Review workspace, storage, registry, and application configuration."),
-        }
-
-        return descriptions.get(
-            page_id,
-            "This application area is not yet available.",
-        )
-
-    @staticmethod
-    def _page_milestone(page_id: str) -> str:
-        if page_id in {"worlds", "blueprints"}:
-            return "Stage 4"
-
-        if page_id in {"assets", "construction"}:
-            return "Stage 5"
-
-        return "Stage 6"
-
     def navigate_to(self, page_id: str) -> None:
-        """Select an application page."""
-
         if page_id not in self.pages:
             raise ValueError(f"Unknown application page: {page_id}")
 
         page_index = list(self.pages).index(page_id)
+        title = dict(self.PAGE_DEFINITIONS)[page_id]
 
         self.page_stack.setCurrentIndex(page_index)
-        self.page_title.setText(dict(self.PAGE_DEFINITIONS)[page_id])
+        self.page_title.setText(title)
 
         for button_id, button in self.navigation_buttons.items():
             button.setChecked(button_id == page_id)
 
-        self.statusBar().showMessage(
-            f"Viewing {dict(self.PAGE_DEFINITIONS)[page_id]}",
-            3000,
-        )
+        self.statusBar().showMessage(f"Viewing {title}", 3000)
 
     def _apply_style(self) -> None:
-        """Apply the initial application visual style."""
-
         self.setStyleSheet(
             """
             QWidget {
@@ -270,6 +240,24 @@ class MainWindow(QMainWindow):
             QStatusBar {
                 background-color: #ffffff;
                 color: #526171;
+            }
+
+            QPushButton {
+                min-height: 30px;
+                padding: 4px 10px;
+            }
+
+            QPushButton:focus,
+            QToolButton:focus,
+            QComboBox:focus {
+                border: 2px solid #4b83b5;
+            }
+
+            QTableWidget,
+            QPlainTextEdit,
+            QComboBox,
+            QLineEdit {
+                background-color: #ffffff;
             }
             """
         )

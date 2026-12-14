@@ -119,3 +119,23 @@ def test_context_remains_lazily_initialized(
     assert context._task_store is None
     assert context._project_store is None
     assert context._asset_catalog is None
+
+
+def test_worlds_and_blueprints_are_real_workflow_pages(
+    main_window: MainWindow,
+) -> None:
+    from worldengine.gui.pages.blueprints import BlueprintsPage
+    from worldengine.gui.pages.worlds import WorldsPage
+
+    assert isinstance(main_window.pages["worlds"], WorldsPage)
+    assert isinstance(main_window.pages["blueprints"], BlueprintsPage)
+
+
+def test_project_selection_is_shared(
+    main_window: MainWindow,
+) -> None:
+    worlds = main_window.pages["worlds"]
+    blueprints = main_window.pages["blueprints"]
+
+    assert worlds.selection is blueprints.selection
+    assert worlds.selection is main_window.project_selection
