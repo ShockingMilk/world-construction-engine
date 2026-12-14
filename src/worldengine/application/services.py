@@ -386,6 +386,10 @@ class ConstructionService:
             project_id=project_id,
         )
 
+        # Reconciliation requires the original plan to exist in persistent
+        # construction storage. Import is idempotent for an existing plan.
+        self.manager.import_plan(old_plan)
+
         result = self.manager.reconcile_plans(
             old_plan,
             new_plan,

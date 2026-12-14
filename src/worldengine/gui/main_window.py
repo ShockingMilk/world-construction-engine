@@ -15,9 +15,12 @@ from PySide6.QtWidgets import (
 )
 
 from worldengine.application import ApplicationContext
+from worldengine.gui.pages.assets import AssetLibraryPage
 from worldengine.gui.pages.blueprints import BlueprintsPage
+from worldengine.gui.pages.construction import ConstructionPage
 from worldengine.gui.pages.home import HomePage
 from worldengine.gui.pages.placeholder import PlaceholderPage
+from worldengine.gui.pages.transfer import ProjectTransferPage
 from worldengine.gui.pages.worlds import WorldsPage
 from worldengine.gui.state import ProjectSelection
 
@@ -32,6 +35,7 @@ class MainWindow(QMainWindow):
         ("assets", "Asset Library"),
         ("construction", "Construction"),
         ("settings", "Settings"),
+        ("transfer", "Project Transfer"),
     )
 
     def __init__(self, context: ApplicationContext) -> None:
@@ -126,22 +130,9 @@ class MainWindow(QMainWindow):
             "overview": HomePage(self.context),
             "worlds": WorldsPage(self.context, self.project_selection),
             "blueprints": BlueprintsPage(self.context, self.project_selection),
-            "assets": PlaceholderPage(
-                title="Asset Library",
-                description=(
-                    "Browse project assets, inspect metadata, import files, "
-                    "and verify file integrity."
-                ),
-                milestone="Stage 5",
-            ),
-            "construction": PlaceholderPage(
-                title="Construction",
-                description=(
-                    "Review persistent construction plans, task progress, "
-                    "artifacts, and reconciliation history."
-                ),
-                milestone="Stage 5",
-            ),
+            "assets": AssetLibraryPage(self.context, self.project_selection),
+            "construction": ConstructionPage(self.context, self.project_selection),
+            "transfer": ProjectTransferPage(self.context, self.project_selection),
             "settings": PlaceholderPage(
                 title="Settings",
                 description=(

@@ -59,6 +59,7 @@ def test_all_primary_navigation_pages_exist(
         "assets",
         "construction",
         "settings",
+        "transfer",
     }
 
     assert set(main_window.pages) == expected
