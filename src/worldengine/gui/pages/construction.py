@@ -112,6 +112,9 @@ class ConstructionPage(QWidget):
         self.update_status_button.clicked.connect(self.update_selected_task)
         self.task_table.itemSelectionChanged.connect(self._update_actions)
         self.blueprint_combo.currentIndexChanged.connect(self._update_actions)
+        self.old_blueprint_combo.currentIndexChanged.connect(self._update_actions)
+        self.new_blueprint_combo.currentIndexChanged.connect(self._update_actions)
+        self.plan_id_input.textChanged.connect(self._update_actions)
         self.selection.changed.connect(self._project_changed)
 
         self._update_actions()
@@ -129,25 +132,44 @@ class ConstructionPage(QWidget):
         return self._artifacts
 
     def _project_changed(self, project: object) -> None:
+        """Discard project-specific state whenever the active project changes."""
+
         if project is None:
             self.project_label.setText("No project selected")
-            self._clear_blueprints()
-            self.task_table.setRowCount(0)
-            self.output.setPlainText("Select a project on the Worlds page.")
-            self._update_actions()
+            self._clear_project_data("Select a project on the Worlds page.")
             return
 
         self.project_label.setText(f"Project: {project.name}")
+        self._clear_project_data("Loading project blueprints...")
         self.refresh()
+
+    def _clear_project_data(self, message: str) -> None:
+        """Clear all data and selections associated with the previous project."""
+
+        self._clear_blueprints()
+        self.plan_id_input.clear()
+        self.task_table.setRowCount(0)
+        self.output.setPlainText(message)
+        self._update_actions()
 
     def _clear_blueprints(self) -> None:
         self._blueprint_paths.clear()
+
         for combo in (
             self.blueprint_combo,
             self.old_blueprint_combo,
             self.new_blueprint_combo,
         ):
+            combo.blockSignals(True)
             combo.clear()
+            combo.blockSignals(False)
+
+    def _clear_task_data(self, message: str) -> None:
+        """Remove task rows when a plan cannot be inspected."""
+
+        self.task_table.setRowCount(0)
+        self.output.setPlainText(message)
+        self._update_actions()
 
     def refresh(self) -> None:
         project_id = self.selection.project_id
@@ -169,6 +191,7 @@ class ConstructionPage(QWidget):
                 if path.is_file() and path.suffix.lower() in {".yaml", ".yml"}
             )
         except Exception as exc:
+            self._clear_project_data(f"Unable to discover project blueprints:\n\n{exc}")
             self._show_error("Unable to discover project blueprints", exc)
             return
 
@@ -283,7 +306,9 @@ class ConstructionPage(QWidget):
             self.output.setPlainText("\n".join(lines))
             self.plan_id_input.setText(plan_id)
         except Exception as exc:
+            self._clear_task_data(f"Unable to inspect construction plan:\n\n{exc}")
             self._show_error("Unable to inspect construction plan", exc)
+            return
 
         self._update_actions()
 
@@ -348,7 +373,7 @@ class ConstructionPage(QWidget):
     def _update_actions(self) -> None:
         has_project = self.selection.project_id is not None
         has_blueprint = self._selected_path(self.blueprint_combo) is not None
-        has_task = self.task_table.currentRow() >= 0
+        has_task = has_project and self.task_table.currentRow() >= 0
 
         self.refresh_blueprints_button.setEnabled(has_project)
         self.import_button.setEnabled(has_project and has_blueprint)
@@ -357,8 +382,9 @@ class ConstructionPage(QWidget):
             and self._selected_path(self.old_blueprint_combo) is not None
             and self._selected_path(self.new_blueprint_combo) is not None
         )
-        self.inspect_button.setEnabled(bool(self.plan_id_input.text().strip()))
+        self.inspect_button.setEnabled(has_project and bool(self.plan_id_input.text().strip()))
         self.update_status_button.setEnabled(has_task)
 
     def _show_error(self, title: str, error: Exception) -> None:
+        self.output.setPlainText(f"{title}:\n\n{error}")
         QMessageBox.critical(self, title, str(error))

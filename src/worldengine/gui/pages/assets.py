@@ -189,6 +189,13 @@ class AssetLibraryPage(QWidget):
 
         self._update_actions()
 
+    def _clear_assets(self, message: str) -> None:
+        """Clear asset rows and invalidate any previous selection."""
+
+        self.table.setRowCount(0)
+        self.details.setPlainText(message)
+        self._update_actions()
+
     @property
     def adapter(self) -> AssetContractAdapter:
         """Initialize the asset service only when first needed."""
@@ -200,12 +207,11 @@ class AssetLibraryPage(QWidget):
     def _project_changed(self, project: object) -> None:
         if project is None:
             self.project_label.setText("No project selected")
-            self.table.setRowCount(0)
-            self.details.setPlainText("Select a project on the Worlds page.")
-            self._update_actions()
+            self._clear_assets("Select a project on the Worlds page.")
             return
 
         self.project_label.setText(f"Project: {project.name}")
+        self._clear_assets("Loading project assets...")
         self.refresh()
 
     def _selected_asset_id(self) -> str | None:
@@ -241,6 +247,7 @@ class AssetLibraryPage(QWidget):
                 tag=self.tag_input.text().strip() or None,
             )
         except Exception as exc:
+            self._clear_assets(f"Unable to list project assets:\n\n{exc}")
             self._show_error("Unable to list project assets", exc)
             return
 

@@ -310,3 +310,139 @@ def test_project_transfer_rejects_existing_destination(
 
     assert destination.is_dir()
     assert window.context.project_service.get(project.project_id).available
+
+
+def test_asset_refresh_failure_clears_stale_selection(
+    window: MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from PySide6.QtWidgets import QMessageBox
+
+    create_project(window, tmp_path / "Asset Refresh World")
+    source = tmp_path / "terrain.txt"
+    source.write_text("terrain data", encoding="utf-8")
+
+    page = window.pages["assets"]
+    page.import_file(
+        source,
+        name="Terrain",
+        category="terrain",
+    )
+
+    assert page.table.rowCount() == 1
+
+    # Asset actions require an explicitly selected row.
+    page.table.setCurrentCell(0, 0)
+    page.table.selectRow(0)
+
+    assert page.edit_button.isEnabled()
+
+    def fail_list(*args, **kwargs):
+        raise RuntimeError("Simulated asset catalog failure")
+
+    monkeypatch.setattr(page.adapter, "list", fail_list)
+    monkeypatch.setattr(QMessageBox, "critical", lambda *args: None)
+
+    page.refresh()
+
+    assert page.table.rowCount() == 0
+    assert not page.edit_button.isEnabled()
+    assert not page.verify_button.isEnabled()
+    assert not page.remove_button.isEnabled()
+    assert "Simulated asset catalog failure" in page.details.toPlainText()
+
+
+def test_construction_project_switch_clears_previous_project_data(
+    window: MainWindow,
+    tmp_path: Path,
+) -> None:
+    first_project = create_project(
+        window,
+        tmp_path / "First Construction World",
+    )
+    blueprint = write_blueprint(
+        Path(first_project.project_path) / "blueprints" / "world.yaml",
+    )
+
+    page = window.pages["construction"]
+    page.refresh()
+
+    result = page.construction.import_blueprint(
+        blueprint,
+        project_id=first_project.project_id,
+    )
+    page.plan_id_input.setText(result.plan_id)
+    page.inspect_plan(result.plan_id)
+
+    assert page.task_table.rowCount() > 0
+    assert page.plan_id_input.text() == result.plan_id
+
+    create_project(window, tmp_path / "Second Construction World")
+
+    assert page.blueprint_combo.count() == 0
+    assert page.old_blueprint_combo.count() == 0
+    assert page.new_blueprint_combo.count() == 0
+    assert page.plan_id_input.text() == ""
+    assert page.task_table.rowCount() == 0
+    assert not page.update_status_button.isEnabled()
+    assert not page.inspect_button.isEnabled()
+
+
+def test_failed_plan_inspection_clears_previous_task_rows(
+    window: MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from PySide6.QtWidgets import QMessageBox
+
+    project = create_project(
+        window,
+        tmp_path / "Failed Plan Inspection World",
+    )
+    blueprint = write_blueprint(
+        Path(project.project_path) / "blueprints" / "world.yaml",
+    )
+
+    page = window.pages["construction"]
+    result = page.construction.import_blueprint(
+        blueprint,
+        project_id=project.project_id,
+    )
+    page.plan_id_input.setText(result.plan_id)
+    page.inspect_plan(result.plan_id)
+
+    assert page.task_table.rowCount() > 0
+
+    def fail_inspection(plan_id: str):
+        raise RuntimeError("Simulated plan inspection failure")
+
+    monkeypatch.setattr(
+        page.construction,
+        "inspect_plan",
+        fail_inspection,
+    )
+    monkeypatch.setattr(QMessageBox, "critical", lambda *args: None)
+
+    page.inspect_plan("invalid-plan-id")
+
+    assert page.task_table.rowCount() == 0
+    assert not page.update_status_button.isEnabled()
+    assert "Simulated plan inspection failure" in page.output.toPlainText()
+
+
+def test_inspect_plan_button_tracks_plan_id_input(
+    window: MainWindow,
+    tmp_path: Path,
+) -> None:
+    create_project(window, tmp_path / "Plan Button World")
+
+    page = window.pages["construction"]
+
+    assert not page.inspect_button.isEnabled()
+
+    page.plan_id_input.setText("example-plan-id")
+    assert page.inspect_button.isEnabled()
+
+    page.plan_id_input.clear()
+    assert not page.inspect_button.isEnabled()

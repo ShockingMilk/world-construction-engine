@@ -76,12 +76,11 @@ class BlueprintsPage(QWidget):
     def _project_changed(self, project: object) -> None:
         """Refresh project-specific blueprint state after selection changes."""
 
+        self._clear_blueprints()
+
         if project is None:
             self.project_label.setText("No project selected")
-            self.blueprint_combo.clear()
-            self._blueprint_paths.clear()
             self.output.setPlainText("Select a project on the Worlds page.")
-            self._update_actions()
             return
 
         self.project_label.setText(f"Project: {project.name}")
@@ -99,6 +98,7 @@ class BlueprintsPage(QWidget):
         try:
             inspection = self.context.project_service.inspect(project_id)
         except Exception as exc:
+            self._clear_blueprints()
             self._show_error("Unable to inspect project", exc)
             return
 
@@ -110,18 +110,14 @@ class BlueprintsPage(QWidget):
             self.output.setPlainText(
                 "The project's blueprint configuration is not valid:\n\n" + "\n".join(errors)
             )
-            self.blueprint_combo.clear()
-            self._blueprint_paths.clear()
-            self._update_actions()
+            self._clear_blueprints()
             return
 
         directory_value = inspection.get("blueprint_directory")
 
         if not directory_value:
             self.output.setPlainText("The project does not have a configured blueprint directory.")
-            self.blueprint_combo.clear()
-            self._blueprint_paths.clear()
-            self._update_actions()
+            self._clear_blueprints()
             return
 
         directory = Path(directory_value)
@@ -132,6 +128,7 @@ class BlueprintsPage(QWidget):
             # the project manifest or any existing blueprint files.
             directory.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
+            self._clear_blueprints()
             self._show_error("Unable to prepare blueprint directory", exc)
             return
 
@@ -139,9 +136,7 @@ class BlueprintsPage(QWidget):
             self.output.setPlainText(
                 f"Configured blueprint location is not a directory:\n{directory}"
             )
-            self.blueprint_combo.clear()
-            self._blueprint_paths.clear()
-            self._update_actions()
+            self._clear_blueprints()
             return
 
         try:
@@ -151,6 +146,7 @@ class BlueprintsPage(QWidget):
                 if path.is_file() and path.suffix.lower() in {".yaml", ".yml"}
             )
         except OSError as exc:
+            self._clear_blueprints()
             self._show_error("Unable to read blueprint directory", exc)
             return
 
@@ -191,6 +187,15 @@ class BlueprintsPage(QWidget):
             )
 
         self.output.setPlainText("\n".join(messages))
+        self._update_actions()
+
+    def _clear_blueprints(self) -> None:
+        """Remove discovered blueprints and invalidate their selections."""
+
+        self.blueprint_combo.blockSignals(True)
+        self.blueprint_combo.clear()
+        self.blueprint_combo.blockSignals(False)
+        self._blueprint_paths.clear()
         self._update_actions()
 
     def _selected_path(self) -> Path | None:
@@ -327,4 +332,5 @@ class BlueprintsPage(QWidget):
     def _show_error(self, title: str, error: Exception) -> None:
         """Display a user-facing operation error."""
 
+        self.output.setPlainText(f"{title}:\n\n{error}")
         QMessageBox.critical(self, title, str(error))

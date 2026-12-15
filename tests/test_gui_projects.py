@@ -341,3 +341,55 @@ regions: []
     finally:
         window.close()
         window.deleteLater()
+
+
+def test_blueprint_refresh_failure_clears_stale_selection(
+    window: MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from PySide6.QtWidgets import QMessageBox
+
+    project_path = tmp_path / "Blueprint Refresh World"
+    project = window.context.project_service.create(
+        project_path,
+        name="Blueprint Refresh World",
+    )
+
+    blueprint_path = project_path / "blueprints" / "world.yaml"
+    blueprint_path.write_text(
+        """
+schema_version: "1.0"
+id: blueprint-refresh-world
+name: Blueprint Refresh World
+description: Refresh failure regression test.
+units: metric
+regions: []
+""".strip(),
+        encoding="utf-8",
+    )
+
+    window.project_selection.select(project)
+
+    page = window.pages["blueprints"]
+    page.refresh()
+
+    assert page.blueprint_combo.count() == 1
+    assert page.validate_button.isEnabled()
+
+    def fail_inspection(project_id: str):
+        raise RuntimeError("Simulated project inspection failure")
+
+    monkeypatch.setattr(
+        window.context.project_service,
+        "inspect",
+        fail_inspection,
+    )
+    monkeypatch.setattr(QMessageBox, "critical", lambda *args: None)
+
+    page.refresh()
+
+    assert page.blueprint_combo.count() == 0
+    assert not page.validate_button.isEnabled()
+    assert not page.preview_button.isEnabled()
+    assert "Simulated project inspection failure" in page.output.toPlainText()
