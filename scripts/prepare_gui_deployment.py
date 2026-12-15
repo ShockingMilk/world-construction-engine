@@ -1,0 +1,136 @@
+"""Prepare the local PySide6 deployment configuration."""
+
+from __future__ import annotations
+
+import argparse
+import configparser
+import shutil
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+from typing import Any
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_FILE = PROJECT_ROOT / "pyproject.toml"
+DEPLOYMENT_SPEC = PROJECT_ROOT / "pysidedeploy.spec"
+
+
+def load_deployment_settings(project_file: Path) -> dict[str, Any]:
+    """Load the canonical PySide6 deployment settings."""
+
+    project_data = tomllib.loads(project_file.read_text(encoding="utf-8"))
+
+    try:
+        settings = project_data["tool"]["pyside6"]["deploy"]
+    except KeyError as exc:
+        raise ValueError("pyproject.toml must define [tool.pyside6.deploy].") from exc
+
+    required = ("title", "input_file", "exec_directory", "mode", "extra_args")
+    missing = [key for key in required if not settings.get(key)]
+
+    if missing:
+        raise ValueError("Missing PySide6 deployment settings: " + ", ".join(missing))
+
+    return settings
+
+
+def ensure_deployment_spec(spec_path: Path) -> None:
+    """Create the local deployment spec only when it does not exist."""
+
+    if spec_path.is_file():
+        return
+
+    executable = shutil.which("pyside6-deploy")
+
+    if executable is None:
+        raise FileNotFoundError("pyside6-deploy was not found. Install the WCE GUI extra first.")
+
+    subprocess.run(
+        [executable, "--init"],
+        cwd=PROJECT_ROOT,
+        check=True,
+    )
+
+    if not spec_path.is_file():
+        raise FileNotFoundError(
+            "PySide6 deployment initialization did not create pysidedeploy.spec."
+        )
+
+
+def normalize_deployment_spec(
+    spec_path: Path,
+    settings: dict[str, Any],
+) -> None:
+    """Apply project-owned and platform-specific settings to the local spec."""
+
+    parser = configparser.ConfigParser(interpolation=None)
+
+    if not parser.read(spec_path, encoding="utf-8"):
+        raise ValueError(f"Unable to read deployment configuration: {spec_path}")
+
+    for section in ("app", "nuitka"):
+        if not parser.has_section(section):
+            raise ValueError(f"Deployment configuration is missing its [{section}] section.")
+
+    parser["app"]["title"] = str(settings["title"])
+    parser["app"]["project_dir"] = "."
+    parser["app"]["input_file"] = str(settings["input_file"])
+    parser["app"]["project_file"] = "pyproject.toml"
+    parser["app"]["exec_directory"] = str(settings["exec_directory"])
+
+    extra_args = str(settings["extra_args"])
+
+    parser["nuitka"]["mode"] = str(settings["mode"])
+    parser["nuitka"]["extra_args"] = extra_args
+
+    with spec_path.open("w", encoding="utf-8", newline="\n") as file:
+        parser.write(file)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Build command-line arguments for deployment preparation."""
+
+    parser = argparse.ArgumentParser(
+        description="Prepare the local WCE PySide6 deployment configuration."
+    )
+    parser.add_argument(
+        "--platform",
+        choices=("macos", "windows", "linux"),
+        required=True,
+    )
+    return parser
+
+
+def main() -> int:
+    """Prepare the local deployment configuration."""
+
+    arguments = build_parser().parse_args()
+
+    try:
+        settings = load_deployment_settings(PROJECT_FILE)
+        ensure_deployment_spec(DEPLOYMENT_SPEC)
+        normalize_deployment_spec(
+            DEPLOYMENT_SPEC,
+            settings,
+        )
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        subprocess.CalledProcessError,
+    ) as exc:
+        print(f"WCE deployment preparation failed: {exc}", file=sys.stderr)
+        return 1
+
+    print(f"Deployment configuration prepared: {DEPLOYMENT_SPEC}")
+    print(f"Platform: {arguments.platform}")
+    print(f"Entry point: {settings['input_file']}")
+    print("Project file: pyproject.toml")
+    print(f"Mode: {settings['mode']}")
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

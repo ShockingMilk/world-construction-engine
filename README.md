@@ -35,32 +35,6 @@ WCE aims to provide:
 - **Provider independence:** Models, tools, and external services
   can be replaced without redesigning the platform.
 
-## Initial Proving Grounds
-
-WCE is being designed as an independent platform, with two initial
-projects serving as proving grounds.
-
-### Yenutilasin Interactive
-
-A fantasy setting and interactive world-building project.
-
-Potential construction domains include planetary and regional
-geography, terrain, climate, ecosystems, settlements, architecture,
-flora, fauna, inhabitants, cultures, histories, and narrative
-continuity.
-
-### Starfleet Command
-
-A science-fiction simulation and interactive experience.
-
-Potential construction domains include planets, star systems,
-starships, stations, species, civilizations, technology,
-infrastructure, political relationships, histories, and events.
-
-These projects help demonstrate that WCE can support substantially
-different creative and technical requirements without becoming
-tied to either project's implementation.
-
 ## Core Design Principles
 
 ### 1. Blueprints are authoritative
@@ -270,6 +244,38 @@ See:
 - `docs/architecture/desktop-gui-architecture.md`
 - `docs/architecture/desktop-gui-workflows.md`
 - `docs/architecture/desktop-gui-deployment.md`
+
+### Building a standalone desktop application
+
+WCE supports native standalone desktop builds on macOS, Windows, and Linux.
+
+Build on the target operating system using its native compiler and development tools.
+
+**macOS**
+
+```bash
+./scripts/build_gui_macos.sh
+```
+
+**Windows**
+
+Run from Developer PowerShell:
+
+```powershell
+.\scripts\build_gui_windows.ps1
+```
+
+**Linux**
+
+```bash
+./scripts/build_gui_linux.sh
+```
+
+The deployment configuration is maintained in `pyproject.toml`. A machine-local `pysidedeploy.spec` file is generated automatically during deployment preparation.
+
+The standalone build includes the Python runtime and required application dependencies.
+
+For platform prerequisites, deployment configuration, verification procedures, and current release limitations, see [Desktop GUI Deployment](docs/architecture/desktop-gui-deployment.md).
 
 ## Storage Strategy
 

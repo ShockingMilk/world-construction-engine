@@ -98,3 +98,7 @@ pysidedeploy.spec
 
 # Native desktop deployment output
 *.dist/
+
+# Nuitka diagnostic output
+nuitka-crash-report.xml
+*.build/

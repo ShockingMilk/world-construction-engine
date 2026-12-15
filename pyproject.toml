@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=75.0"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -24,7 +24,7 @@ dev = [
     "ruff>=0.8"
 ]
 gui = [
-    "PySide6>=6.8,<7.0"
+    "PySide6>=6.12,<7.0"
 ]
 
 [project.scripts]
@@ -36,7 +36,7 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = [".", "src"]
 addopts = "-ra"
 
 [tool.ruff]
@@ -53,7 +53,61 @@ select = [
 
 [tool.pyside6.deploy]
 title = "World Construction Engine"
-input_file = "src/worldengine/gui/__main__.py"
+input_file = "wce_gui_launcher.py"
 exec_directory = "dist"
 mode = "standalone"
 extra_args = "--quiet --noinclude-qt-translations --disable-ccache"
+
+[tool.pyside6-project]
+files = [
+    "wce_gui_launcher.py",
+    "src/worldengine/__init__.py",
+    "src/worldengine/__main__.py",
+    "src/worldengine/application/__init__.py",
+    "src/worldengine/application/context.py",
+    "src/worldengine/application/contract_services.py",
+    "src/worldengine/application/contracts/__init__.py",
+    "src/worldengine/application/contracts/common.py",
+    "src/worldengine/application/contracts/context.py",
+    "src/worldengine/application/contracts/core.py",
+    "src/worldengine/application/contracts/persistence.py",
+    "src/worldengine/application/errors.py",
+    "src/worldengine/application/persistence_contract_services.py",
+    "src/worldengine/application/project_services.py",
+    "src/worldengine/application/project_transfer.py",
+    "src/worldengine/application/services.py",
+    "src/worldengine/artifacts.py",
+    "src/worldengine/assets/__init__.py",
+    "src/worldengine/assets/catalog.py",
+    "src/worldengine/assets/models.py",
+    "src/worldengine/assets/storage.py",
+    "src/worldengine/blueprints.py",
+    "src/worldengine/cli.py",
+    "src/worldengine/config.py",
+    "src/worldengine/construction.py",
+    "src/worldengine/gui/__init__.py",
+    "src/worldengine/gui/__main__.py",
+    "src/worldengine/gui/accessibility.py",
+    "src/worldengine/gui/bootstrap.py",
+    "src/worldengine/gui/main_window.py",
+    "src/worldengine/gui/pages/__init__.py",
+    "src/worldengine/gui/pages/assets.py",
+    "src/worldengine/gui/pages/blueprints.py",
+    "src/worldengine/gui/pages/construction.py",
+    "src/worldengine/gui/pages/home.py",
+    "src/worldengine/gui/pages/placeholder.py",
+    "src/worldengine/gui/pages/settings.py",
+    "src/worldengine/gui/pages/transfer.py",
+    "src/worldengine/gui/pages/worlds.py",
+    "src/worldengine/gui/state.py",
+    "src/worldengine/hardware.py",
+    "src/worldengine/planning.py",
+    "src/worldengine/projects/__init__.py",
+    "src/worldengine/projects/manifest.py",
+    "src/worldengine/projects/models.py",
+    "src/worldengine/projects/store.py",
+    "src/worldengine/registry.py",
+    "src/worldengine/storage.py",
+    "src/worldengine/tasks.py",
+    "src/worldengine/validation.py"
+]

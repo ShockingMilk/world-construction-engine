@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QFrame,
     QLabel,
@@ -103,7 +104,8 @@ class HomePage(QWidget):
         content = QLabel(value)
         content.setWordWrap(True)
         content.setTextInteractionFlags(
-            content.textInteractionFlags() | content.textInteractionFlags().TextSelectableByMouse
+            Qt.TextInteractionFlag.TextSelectableByMouse
+            | Qt.TextInteractionFlag.TextSelectableByKeyboard
         )
 
         layout.addWidget(heading)

@@ -26,3 +26,15 @@ assert "PySide6" not in sys.modules
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_gui_help_is_available_without_loading_qt() -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "worldengine.gui", "--help"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "World Construction Engine desktop application" in result.stdout
