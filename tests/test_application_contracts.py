@@ -67,13 +67,16 @@ def test_contract_model_supports_explicit_field_exclusion() -> None:
     }
 
 
-def test_contract_model_serializes_paths_as_strings() -> None:
+def test_contract_model_serializes_paths_as_strings(tmp_path: Path) -> None:
     class PathContract(ContractModel):
         path: Path
 
-    path = PathContract(path=Path("/tmp/wce-contract-test"))
+    source_path = tmp_path / "wce-contract-test"
+    contract = PathContract(path=source_path)
+    serialized_path = contract.to_dict()["path"]
 
-    assert path.to_dict()["path"] == "/tmp/wce-contract-test"
+    assert isinstance(serialized_path, str)
+    assert serialized_path == str(source_path)
 
 
 def test_workspace_context_resolves_workspace_path(tmp_path: Path) -> None:
