@@ -61,8 +61,8 @@ class HomePage(QWidget):
         layout.addWidget(architecture_card)
 
         next_steps = QLabel(
-            "Next: project management and blueprint workflows will be "
-            "connected to the shared application services."
+            "Use the navigation to manage projects, validate blueprints, "
+            "organize assets, inspect construction plans, and transfer projects."
         )
         next_steps.setWordWrap(True)
         next_steps.setObjectName("overviewNextSteps")
@@ -73,7 +73,7 @@ class HomePage(QWidget):
         self.setStyleSheet(
             """
             #welcomeTitle {
-                font-size: 22px;
+                font-size: 16pt;
                 font-weight: 650;
                 color: #202a36;
             }
@@ -98,7 +98,7 @@ class HomePage(QWidget):
         layout.setSpacing(7)
 
         heading = QLabel(title)
-        heading.setStyleSheet("font-size: 14px; font-weight: 650; color: #263647;")
+        heading.setStyleSheet("font-size: 10pt; font-weight: 650; color: #263647;")
 
         content = QLabel(value)
         content.setWordWrap(True)

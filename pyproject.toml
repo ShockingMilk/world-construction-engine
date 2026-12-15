@@ -8,7 +8,8 @@ version = "0.1.0"
 description = "A modular, blueprint-driven engine for constructing and validating interactive worlds."
 readme = "README.md"
 requires-python = ">=3.12"
-license = { file = "LICENSE-MIT" }
+license = "MIT"
+license-files = ["LICENSE-MIT"]
 authors = [
     { name = "Michael A. Warren" }
 ]
@@ -49,3 +50,10 @@ select = [
     "I",
     "UP"
 ]
+
+[tool.pyside6.deploy]
+title = "World Construction Engine"
+input_file = "src/worldengine/gui/__main__.py"
+exec_directory = "dist"
+mode = "standalone"
+extra_args = "--quiet --noinclude-qt-translations --disable-ccache"

@@ -2,11 +2,11 @@
 
 ## 1. Purpose
 
-The WCE desktop application provides the primary interactive
-interface for managing projects and working with world blueprints.
+The WCE desktop application provides an interactive interface
+for managing projects, blueprints, assets, construction plans,
+and project transfers.
 
 The GUI consumes the existing application service layer.
-
 It must not implement separate versions of domain or application
 business logic.
 
@@ -18,14 +18,13 @@ PySide6 Desktop Presentation
     Navigation
     Pages
     Dialogs
-    Presentation Models
+    Accessibility
            |
            v
 GUI Integration Layer
     Bootstrap
     Configuration Resolution
     Application Startup
-    Background Workers
            |
            v
 Shared Application Layer
@@ -45,24 +44,21 @@ Domain and Persistence
 
 ## 3. Application Context
 
-The desktop application creates one ApplicationContext during startup.
+The desktop application creates one ApplicationContext during
+startup.
 
 The same context is passed to the application window and its
 workflow pages.
 
 Pages must not independently construct application contexts.
 
-This preserves shared service composition and storage boundaries.
+The ApplicationContext retains its lazy initialization behavior.
 
-The ApplicationContext retains its existing lazy initialization
-behavior.
-
-Opening the desktop application must not automatically initialize
-persistent databases or perform construction operations.
+Opening the desktop application or viewing Settings must not
+automatically initialize persistent databases or create storage
+directories.
 
 ## 4. Configuration
-
-The CLI and desktop application have different startup requirements.
 
 The CLI retains its existing configuration behavior.
 
@@ -70,12 +66,12 @@ The GUI resolves configuration in this order:
 
 1. Explicit `--config` argument.
 2. `WCE_CONFIG` environment variable.
-3. Existing platform-specific GUI configuration.
+3. Existing GUI-specific default configuration.
 4. Built-in defaults rooted in the stable GUI application directory.
 
 The GUI must not depend on the process working directory.
 
-The initial platform-specific configuration directory is:
+Default application configuration directories:
 
 - macOS: `~/Library/Application Support/WCE`
 - Windows: `%APPDATA%/WCE`
@@ -97,6 +93,8 @@ The GUI is responsible for:
 - Presenting validation messages.
 - Confirming operations that modify authoritative data.
 - Displaying meaningful operational errors.
+- Displaying configuration and storage status.
+- Providing accessible controls and keyboard navigation.
 
 The GUI is not responsible for:
 
@@ -114,7 +112,8 @@ These remain within their existing authoritative services.
 
 ### Overview
 
-Provides an application landing page and workspace information.
+Provides an application landing page and resolved workspace
+and configuration information.
 
 ### Worlds
 
@@ -133,33 +132,49 @@ verification.
 
 ### Construction
 
-Provides plan, task, and artifact inspection.
+Provides construction plan import, task inspection and status
+management, artifact inspection, and blueprint reconciliation.
 
 ### Settings
 
-Provides application and storage configuration visibility.
+Provides read-only application and storage configuration visibility.
+
+The page must not create directories, initialize persistence,
+or modify configuration merely by being opened.
+
+### Project Transfer
+
+Provides project archive export and import through the existing
+project transfer application service.
+
+Project identity and asset identity must remain preserved.
 
 AI Studio is not included in the initial desktop shell.
 
 It will be introduced only when its underlying generation and
 approval workflows are defined.
 
-## 7. Threading
+## 7. Navigation and Keyboard Interaction
 
-Qt widgets must only be accessed from the GUI thread.
+Primary navigation is ordered by PAGE_DEFINITIONS.
 
-Operations that may become long-running must use an appropriate
-worker mechanism.
+The page dictionary, navigation controls, and stacked page order
+must use the same order.
 
-Workers should:
+Keyboard shortcuts:
 
-1. Receive immutable operation inputs.
-2. Call the appropriate application service.
-3. Return structured results or errors through signals.
-4. Avoid directly modifying GUI widgets.
+| Shortcut | Page |
+| --- | --- |
+| Ctrl+1 | Overview |
+| Ctrl+2 | Worlds |
+| Ctrl+3 | Blueprints |
+| Ctrl+4 | Asset Library |
+| Ctrl+5 | Construction |
+| Ctrl+6 | Settings |
+| Ctrl+7 | Project Transfer |
 
-The initial shell does not introduce a generic worker framework
-before an actual workflow requires one.
+Shortcuts must navigate to the same page as the corresponding
+navigation control.
 
 ## 8. Accessibility
 
@@ -168,35 +183,75 @@ The desktop interface should support:
 - Keyboard navigation.
 - Visible focus indicators.
 - Meaningful accessible names.
+- Accessible descriptions for important controls.
 - Logical focus order.
 - Scalable text and layouts.
 - Screen-reader-compatible controls.
 - Clear validation and error messages.
+- Keyboard navigation within data tables.
 
-Accessibility must be tested on supported operating systems.
+Accessibility tests verify important interface metadata and
+navigation behavior. Manual screen-reader and assistive-technology
+testing remains necessary on supported operating systems.
 
-## 9. Optional Dependency
+## 9. Threading
+
+Qt widgets must only be accessed from the GUI thread.
+
+Operations that may become long-running must use an appropriate
+worker mechanism when their actual runtime warrants it.
+
+Workers should:
+
+1. Receive immutable operation inputs.
+2. Call the appropriate application service.
+3. Return structured results or errors through signals.
+4. Avoid directly modifying GUI widgets.
+
+The application does not introduce a generic worker framework
+before an actual workflow requires one.
+
+## 10. Optional Dependency
 
 PySide6 is an optional dependency.
 
-The CLI, domain, and application layers must not import Qt.
+The core package, CLI, domain, and application layers must not
+import Qt.
 
 A core installation must continue to work without PySide6 installed.
 
-## 10. Testing
+The `gui` optional extra provides the desktop dependency.
+
+## 11. Packaging
+
+The initial deployment tool is `pyside6-deploy`.
+
+The canonical deployment intent is stored in `pyproject.toml`.
+
+Native builds are required for macOS and Windows. Linux can use
+the same deployment configuration.
+
+Packaging does not imply that an application is signed,
+notarized, or installer-ready.
+
+See `docs/architecture/desktop-gui-deployment.md`.
+
+## 12. Testing
 
 The desktop interface should have:
 
 - Pure configuration-resolution tests.
 - Headless Qt smoke tests.
-- Navigation tests.
+- Navigation and shortcut tests.
+- Accessibility metadata tests.
 - Shared-context tests.
-- Tests verifying lazy initialization.
-- Cross-platform manual verification.
+- Settings and lazy-initialization tests.
+- Cross-platform CI coverage.
+- Native packaging and manual verification.
 
 The core application and CLI test suites remain mandatory.
 
-## 11. Security and Data Integrity
+## 13. Security and Data Integrity
 
 The GUI must preserve existing service boundaries.
 
@@ -210,17 +265,17 @@ must be preserved.
 
 No workflow may silently overwrite authoritative project data.
 
-## 12. Future Expansion
+## 14. Future Expansion
 
-Future desktop milestones will introduce:
+Future desktop work may introduce:
 
-- Project management.
-- Blueprint workflows.
-- Asset management.
-- Construction and artifact inspection.
-- Project transfer.
+- Blueprint authoring and editing.
+- Construction execution and progress reporting.
 - Background operation feedback.
-- Platform-specific packaging.
+- Undo and operation history presentation.
+- AI-assisted construction and approval workflows.
+- Advanced asset previews.
+- Native installers and update distribution.
 
 The desktop presentation layer must remain replaceable without
 requiring changes to the underlying domain and application services.

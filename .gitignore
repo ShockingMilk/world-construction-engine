@@ -92,3 +92,9 @@ desktop.ini
 *.bak
 *.swp
 *.swo
+
+# Local PySide6 deployment configuration
+pysidedeploy.spec
+
+# Native desktop deployment output
+*.dist/
