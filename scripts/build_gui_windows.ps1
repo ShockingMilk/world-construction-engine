@@ -12,15 +12,8 @@ try {
         throw "Install the WCE GUI extra first: python -m pip install -e '.[gui]'"
     }
 
-    if (-not (Get-Command dumpbin.exe -ErrorAction SilentlyContinue)) {
-        throw @"
-The Microsoft Visual C++ build tools are required.
-Open a Developer PowerShell or run the appropriate vcvarsall.bat
-so dumpbin.exe and the compiler are available on PATH.
-"@
-    }
-
     Write-Host "Preparing deployment configuration..."
+
     python scripts/prepare_gui_deployment.py --platform windows
 
     if ($LASTEXITCODE -ne 0) {
@@ -39,38 +32,17 @@ so dumpbin.exe and the compiler are available on PATH.
         throw "PySide6 deployment failed."
     }
 
-    $Executables = @(
-        Get-ChildItem `
-            -Path "dist" `
-            -Filter "wce_gui_launcher.exe" `
-            -File `
-            -Recurse `
-            -ErrorAction SilentlyContinue
-    )
-
-    if ($Executables.Count -ne 1) {
-        throw "Expected exactly one dist/wce_gui_launcher.exe deployment artifact; found $($Executables.Count)."
-    }
-
-    $Executable = $Executables[0]
-
     Write-Host ""
-    Write-Host "Validating Windows executable..."
+    Write-Host "Verifying native application artifact..."
 
-    $Headers = & dumpbin.exe /headers $Executable.FullName
+    python scripts/verify_gui_artifact.py --platform windows --dist dist
 
     if ($LASTEXITCODE -ne 0) {
-        throw "dumpbin could not inspect the generated executable."
-    }
-
-    if (-not ($Headers | Select-String -Pattern "machine \(")) {
-        throw "The generated file does not appear to contain valid Windows executable headers."
+        throw "Windows deployment artifact verification failed."
     }
 
     Write-Host ""
     Write-Host "Windows deployment completed."
-    Write-Host "Executable: $($Executable.FullName)"
-    Write-Host "Standalone directory: $($Executable.DirectoryName)"
 }
 finally {
     Pop-Location

@@ -12,6 +12,7 @@ from scripts.prepare_gui_deployment import (
     build_parser,
     load_deployment_settings,
     normalize_deployment_spec,
+    validate_host_platform,
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -191,3 +192,166 @@ def test_deployment_parser_rejects_unsupported_platform() -> None:
         parser.parse_args(["--platform", "freebsd"])
 
     assert exc_info.value.code == 2
+
+
+def test_deployment_settings_reject_non_table_deploy_configuration(
+    tmp_path: Path,
+) -> None:
+    project_file = tmp_path / "pyproject.toml"
+
+    project_file.write_text(
+        """
+[tool.pyside6]
+deploy = "invalid"
+""".strip(),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="must be a TOML table",
+    ):
+        load_deployment_settings(project_file)
+
+
+def test_deployment_settings_reject_missing_launcher(
+    tmp_path: Path,
+) -> None:
+    project_file = tmp_path / "pyproject.toml"
+
+    project_file.write_text(
+        """
+[tool.pyside6.deploy]
+title = "World Construction Engine"
+input_file = "missing_launcher.py"
+exec_directory = "dist"
+mode = "standalone"
+extra_args = "--quiet"
+""".strip(),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        FileNotFoundError,
+        match="launcher does not exist",
+    ):
+        load_deployment_settings(project_file)
+
+
+def test_deployment_settings_reject_absolute_launcher_path(
+    tmp_path: Path,
+) -> None:
+    project_file = tmp_path / "pyproject.toml"
+
+    project_file.write_text(
+        """
+[tool.pyside6.deploy]
+title = "World Construction Engine"
+input_file = "/tmp/launcher.py"
+exec_directory = "dist"
+mode = "standalone"
+extra_args = "--quiet"
+""".strip(),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="must be project-relative",
+    ):
+        load_deployment_settings(project_file)
+
+
+def test_deployment_settings_require_standalone_mode(
+    tmp_path: Path,
+) -> None:
+    project_file = tmp_path / "pyproject.toml"
+
+    (tmp_path / "launcher.py").write_text(
+        "pass\n",
+        encoding="utf-8",
+    )
+
+    project_file.write_text(
+        """
+[tool.pyside6.deploy]
+title = "World Construction Engine"
+input_file = "launcher.py"
+exec_directory = "dist"
+mode = "onefile"
+extra_args = "--quiet"
+""".strip(),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="must use standalone mode",
+    ):
+        load_deployment_settings(project_file)
+
+
+def test_deployment_spec_rejects_missing_required_section(
+    tmp_path: Path,
+) -> None:
+    spec_path = tmp_path / "pysidedeploy.spec"
+
+    spec_path.write_text(
+        """
+[app]
+title = Old Title
+""".strip(),
+        encoding="utf-8",
+    )
+
+    settings = {
+        "title": "World Construction Engine",
+        "input_file": "wce_gui_launcher.py",
+        "exec_directory": "dist",
+        "mode": "standalone",
+        "extra_args": "--quiet",
+    }
+
+    with pytest.raises(
+        ValueError,
+        match=r"missing its \[nuitka\] section",
+    ):
+        normalize_deployment_spec(
+            spec_path,
+            settings,
+        )
+
+
+@pytest.mark.parametrize(
+    ("requested", "host", "should_pass"),
+    [
+        ("macos", "darwin", True),
+        ("windows", "win32", True),
+        ("linux", "linux", True),
+        ("windows", "darwin", False),
+        ("linux", "win32", False),
+    ],
+)
+def test_deployment_host_platform_validation(
+    monkeypatch: pytest.MonkeyPatch,
+    requested: str,
+    host: str,
+    should_pass: bool,
+) -> None:
+    import scripts.prepare_gui_deployment as deployment
+
+    monkeypatch.setattr(
+        deployment.sys,
+        "platform",
+        host,
+    )
+
+    if should_pass:
+        validate_host_platform(requested)
+
+    else:
+        with pytest.raises(
+            ValueError,
+            match="native operating system",
+        ):
+            validate_host_platform(requested)

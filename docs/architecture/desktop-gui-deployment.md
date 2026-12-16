@@ -1,60 +1,148 @@
 # Desktop GUI Deployment
 
-This document describes how to install, package, verify, and distribute the World Construction Engine (WCE) desktop application.
+## 1. Purpose
 
-## 1. Installation
+World Construction Engine (WCE) supports native desktop deployment through PySide6 and `pyside6-deploy`.
 
-WCE supports a core installation without desktop dependencies and an optional desktop installation.
+The deployment process produces platform-specific standalone application artifacts for:
 
-### Core installation
+- macOS
+- Windows
+- Linux
 
-Install the project and its development dependencies:
+The goal is to provide a reproducible deployment process that produces applications users can launch without requiring a separately installed Python environment or a manually configured WCE source checkout.
 
-```bash
-python -m pip install -e ".[dev]"
-```
+Deployment is separate from the development installation. Developers should continue to use the repository's normal Python environment for development and testing.
 
-The core installation provides the command-line interface:
+The deployment process is responsible for:
 
-```bash
-wce --help
-```
+- Validating the deployment configuration.
+- Preparing a platform-specific PySide6 deployment specification.
+- Building the standalone application.
+- Applying application metadata where required.
+- Verifying the resulting native artifact.
+- Producing an artifact suitable for subsequent distribution and release validation.
 
-The desktop application remains optional. Core installations do not require PySide6.
+This document describes the current deployment architecture and its remaining release requirements.
 
-### Desktop installation
+## 2. Deployment Architecture
 
-Install the GUI extra:
+WCE uses the following deployment components:
+
+| Component | Responsibility |
+| --- | --- |
+| `pyproject.toml` | Canonical deployment configuration |
+| `wce_gui_launcher.py` | GUI application entry point |
+| `scripts/prepare_gui_deployment.py` | Validates deployment settings and prepares the deployment specification |
+| `pysidedeploy.spec` | Machine-specific PySide6 deployment configuration |
+| `scripts/set_macos_bundle_metadata.py` | Applies WCE metadata to the macOS application bundle |
+| `scripts/verify_gui_artifact.py` | Validates the resulting native application artifact |
+| Platform build scripts | Orchestrate platform-specific deployment |
+| `.github/workflows/desktop-package.yml` | Builds native desktop artifacts on GitHub-hosted runners |
+
+The deployment architecture deliberately separates shared validation from platform-specific build operations.
+
+The Python deployment preparation and verification tools use the Python standard library wherever practical. This avoids requiring different executable inspection utilities on each platform.
+
+## 3. Build Requirements
+
+### 3.1 Shared requirements
+
+All platform builds require:
+
+- Python 3.12.
+- The WCE GUI dependencies.
+- PySide6.
+- `pyside6-deploy`.
+- The repository's deployment scripts.
+
+Install the GUI dependencies from the repository root:
 
 ```bash
 python -m pip install -e ".[gui]"
 ```
 
-The GUI extra requires PySide6 6.12 or newer within the supported major version:
+The GUI dependency group provides the PySide6 runtime and deployment tooling.
 
-```toml
-gui = [
-    "PySide6>=6.12,<7.0"
-]
-```
+### 3.2 macOS requirements
 
-Launch the desktop application:
+macOS builds require:
 
-```bash
-wce-gui
-```
+- macOS.
+- Xcode Command Line Tools.
+- The Apple development utilities required by PySide6 deployment.
+- `plutil`.
+- `dyld_info` where required by the deployment toolchain.
 
-Alternatively:
+Verify the Xcode Command Line Tools installation:
 
 ```bash
-python -m worldengine.gui
+xcode-select -p
 ```
 
-The GUI entry point loads PySide6 lazily. CLI help and core functionality should remain usable without the GUI dependency installed.
+Verify the relevant utilities:
 
-## 2. Deployment configuration
+```bash
+command -v plutil
+command -v dyld_info
+```
 
-The canonical deployment configuration is maintained in `pyproject.toml` under:
+The macOS build produces an application bundle:
+
+```text
+dist/
+└── World Construction Engine.app/
+    └── Contents/
+        ├── Info.plist
+        └── MacOS/
+            └── wce_gui_launcher
+```
+
+The exact internal bundle contents may vary with PySide6 and Nuitka versions.
+
+### 3.3 Windows requirements
+
+Windows builds require:
+
+- Windows.
+- Python 3.12.
+- The Microsoft C/C++ build toolchain required by Nuitka.
+- PySide6 deployment dependencies.
+
+The build produces a standalone executable:
+
+```text
+dist/
+└── wce_gui_launcher.exe
+```
+
+The build and verification process does not require `dumpbin.exe`.
+
+### 3.4 Linux requirements
+
+Linux builds require:
+
+- A supported Linux environment.
+- Python 3.12.
+- A C/C++ compiler and build tools.
+- The system libraries required by PySide6 and Nuitka.
+
+The GitHub-hosted Ubuntu build installs the required system dependencies before building.
+
+The build produces a standalone executable:
+
+```text
+dist/
+└── wce_gui_launcher.bin
+```
+
+The build and verification process does not require `readelf`.
+
+## 4. Canonical Deployment Configuration
+
+The deployment configuration is maintained in `pyproject.toml`.
+
+The current configuration is:
 
 ```toml
 [tool.pyside6.deploy]
@@ -65,168 +153,323 @@ mode = "standalone"
 extra_args = "--quiet --noinclude-qt-translations --disable-ccache"
 ```
 
-The explicit PySide6 project source inventory is maintained under `[tool.pyside6-project]`.
+The configuration has the following responsibilities:
 
-This inventory ensures that the deployment process has a defined set of WCE Python source files to include.
+| Setting | Purpose |
+| --- | --- |
+| `title` | Application title |
+| `input_file` | Python GUI launcher |
+| `exec_directory` | Deployment output directory |
+| `mode` | Deployment mode |
+| `extra_args` | Additional deployment arguments |
 
-### Dedicated launcher
+The deployment process validates this configuration before starting a build.
 
-The deployment uses the repository-root file `wce_gui_launcher.py`:
+Validation includes:
 
-```python
-"""Standalone entry point for the WCE desktop application."""
+- The deployment configuration exists.
+- Required settings are present and non-empty.
+- The launcher exists.
+- The launcher path is relative to the repository.
+- The output directory is configured.
+- The deployment mode is `standalone`.
+- The requested deployment platform matches the host platform.
 
-from __future__ import annotations
+The configuration is the canonical source of deployment settings. Platform-specific scripts should not independently redefine these values.
 
-from worldengine.gui import main
+## 5. Deployment Specification Preparation
 
-
-if __name__ == "__main__":
-    raise SystemExit(main())
-```
-
-This provides a stable application entry point instead of using the package's internal `__main__.py` directly.
-
-### Machine-local deployment specification
-
-PySide6 deployment uses a machine-local `pysidedeploy.spec` file.
-
-The repository preparation script generates or normalizes this file from the canonical settings in `pyproject.toml`:
-
-```bash
-python scripts/prepare_gui_deployment.py --platform macos
-```
-
-Supported platform arguments:
-
-- `macos`
-- `windows`
-- `linux`
-
-The generated specification preserves machine-specific settings such as the Python executable, Qt modules, Qt plugins, and icon configuration.
-
-The local specification is intentionally excluded from version control. It should not be manually maintained as a second source of truth.
-
-## 3. Native build requirements
-
-Build the desktop application on the operating system for which the application is being packaged.
-
-A native build requires:
-
-- Python 3.12 or newer.
-- The WCE GUI extra.
-- PySide6 deployment tooling.
-- Nuitka and its required build dependencies.
-- A supported native C/C++ compiler toolchain.
-- The platform-specific development tools described below.
-
-### macOS
-
-Requirements:
-
-- macOS.
-- Xcode Command Line Tools.
-- A supported Python installation.
-- `dyld_info` available through the selected Xcode tools.
-- The WCE GUI extra.
-
-Install the GUI dependencies:
-
-```bash
-python -m pip install -e ".[gui]"
-```
-
-Build:
-
-```bash
-./scripts/build_gui_macos.sh
-```
-
-The expected application bundle is:
+The deployment preparation script is:
 
 ```text
-dist/World Construction Engine.app
+scripts/prepare_gui_deployment.py
 ```
 
-The build uses standalone mode and includes the Python runtime and required Qt components.
+Its responsibilities are to:
 
-### Windows
+1. Read and validate the canonical deployment settings.
+2. Confirm that the requested target platform matches the host.
+3. Locate or initialize the local PySide6 deployment specification.
+4. Validate the required deployment specification sections.
+5. Normalize the project-owned configuration values.
+6. Preserve machine-specific settings generated by PySide6 deployment.
 
-Requirements:
-
-- Windows.
-- Python.
-- The WCE GUI extra.
-- Microsoft Visual C++ build tools.
-- A Developer PowerShell environment with the compiler tools available on `PATH`.
-
-Install the GUI dependencies:
-
-```powershell
-python -m pip install -e ".[gui]"
-```
-
-Build from Developer PowerShell:
-
-```powershell
-.\scripts\build_gui_windows.ps1
-```
-
-The script prepares the local deployment configuration and invokes PySide6 deployment.
-
-Inspect the generated files under:
+The local deployment specification is:
 
 ```text
-dist/
+pysidedeploy.spec
 ```
 
-### Linux
+This file is machine-specific and is intentionally excluded from version control.
 
-Requirements:
+The preparation script may initialize the specification through `pyside6-deploy` when it does not already exist.
 
-- A supported Linux distribution.
-- Python.
-- The WCE GUI extra.
-- A supported C/C++ compiler toolchain.
-- `readelf` and the required system development libraries.
+The expected specification sections include:
 
-Install the GUI dependencies:
+- `[app]`
+- `[nuitka]`
 
-```bash
-python -m pip install -e ".[gui]"
-```
+The preparation process updates project-owned settings without unnecessarily discarding other values generated by the deployment tool.
 
-Build:
+The deployment is performed in standalone mode.
 
-```bash
-./scripts/build_gui_linux.sh
-```
+The `--disable-ccache` setting remains part of the configured deployment arguments to avoid depending on a locally configured compiler cache.
 
-Inspect the generated files under:
+## 6. Platform Build Scripts
+
+Each platform has a dedicated build script.
+
+### 6.1 macOS
+
+Script:
 
 ```text
-dist/
+scripts/build_gui_macos.sh
 ```
 
-## 4. Build configuration behavior
+The macOS build process:
 
-The deployment preparation script:
+1. Confirms that the host is macOS.
+2. Checks for required deployment tools.
+3. Validates and prepares the deployment configuration.
+4. Runs `pyside6-deploy`.
+5. Confirms that the expected application bundle exists.
+6. Applies WCE bundle metadata.
+7. Validates the resulting `Info.plist`.
+8. Runs the shared native artifact verifier.
 
-1. Reads the canonical PySide6 deployment settings from `pyproject.toml`.
-2. Creates a local deployment specification if one does not exist.
-3. Updates the application title, project directory, entry point, project file, and output directory.
-4. Applies the selected platform's deployment options.
-5. Preserves generated machine-specific configuration.
+The macOS metadata helper is:
 
-macOS builds additionally set application name, version, and GUI application mode through Nuitka's macOS options.
+```text
+scripts/set_macos_bundle_metadata.py
+```
 
-The build scripts invoke PySide6 deployment in standalone mode.
+This helper is the single source responsible for writing WCE-owned metadata into the application bundle.
 
-The `--disable-ccache` option is retained for build reliability based on the previously encountered macOS compiler-cache issue.
+The build script uses `plutil -lint` to validate the resulting property list. It does not independently write the same metadata through `PlistBuddy`.
 
-## 5. Package verification
+Expected metadata includes:
 
-Before distributing a release, run the repository checks:
+| Property | Expected value |
+| --- | --- |
+| `CFBundleDisplayName` | `World Construction Engine` |
+| `CFBundleName` | `World Construction Engine` |
+| `CFBundleShortVersionString` | `0.1.0` |
+| `CFBundleVersion` | `0.1.0` |
+| `CFBundlePackageType` | `APPL` |
+| `CFBundleExecutable` | `wce_gui_launcher` |
+
+The bundle identifier is currently provisional and must be replaced with a project-owned reverse-DNS identifier before public release.
+
+### 6.2 Windows
+
+Script:
+
+```text
+scripts/build_gui_windows.ps1
+```
+
+The Windows build process:
+
+1. Confirms that the host is Windows.
+2. Checks for Python and PySide6 deployment tooling.
+3. Validates and prepares the deployment configuration.
+4. Runs `pyside6-deploy`.
+5. Runs the shared native artifact verifier.
+
+The verifier locates the expected executable and validates its PE header and machine architecture.
+
+The build does not depend on Visual Studio's `dumpbin.exe` being available on the system `PATH`.
+
+### 6.3 Linux
+
+Script:
+
+```text
+scripts/build_gui_linux.sh
+```
+
+The Linux build process:
+
+1. Confirms that the host is Linux.
+2. Checks for Python and PySide6 deployment tooling.
+3. Validates and prepares the deployment configuration.
+4. Runs `pyside6-deploy`.
+5. Confirms that the deployment output directory exists.
+6. Runs the shared native artifact verifier.
+
+The verifier locates the expected executable and validates its ELF header, executable permission, and machine architecture.
+
+The build does not depend on `readelf`.
+
+## 7. Native Artifact Verification
+
+The shared verification script is:
+
+```text
+scripts/verify_gui_artifact.py
+```
+
+The script uses Python's standard library to inspect the native application artifact.
+
+It supports:
+
+- macOS application bundles.
+- Windows PE executables.
+- Linux ELF executables.
+
+The verifier accepts a target platform, deployment output directory, and optional expected architecture.
+
+### 7.1 macOS verification
+
+The macOS verifier checks:
+
+- The expected application bundle exists.
+- The bundle contains `Contents/Info.plist`.
+- The property list can be parsed.
+- Required WCE metadata is present and correct.
+- The configured executable exists.
+- The executable contains a valid Mach-O header.
+- The executable architecture matches the expected architecture.
+
+Both thin and universal/fat Mach-O binaries are supported.
+
+Architecture checks recognize the supported x86, x86_64, arm, and arm64 Mach-O architecture identifiers.
+
+### 7.2 Windows verification
+
+The Windows verifier checks:
+
+- Exactly one expected `wce_gui_launcher.exe` artifact exists.
+- The executable contains a valid DOS header.
+- The PE signature is valid.
+- The PE machine architecture is recognized.
+- The architecture matches the expected architecture when one is specified.
+
+Supported PE machine architectures include:
+
+| PE machine identifier | Architecture |
+| --- | --- |
+| `0x014C` | x86 |
+| `0x8664` | x86_64 |
+| `0xAA64` | arm64 |
+
+The verifier parses the executable header directly. It does not require `dumpbin.exe`.
+
+### 7.3 Linux verification
+
+The Linux verifier checks:
+
+- Exactly one expected `wce_gui_launcher.bin` artifact exists.
+- The executable has executable permissions.
+- The file contains a valid ELF header.
+- The ELF class and byte order are valid.
+- The machine architecture is recognized.
+- The architecture matches the expected architecture when one is specified.
+
+Supported ELF machine architectures include:
+
+| ELF machine identifier | Architecture |
+| --- | --- |
+| `3` | x86 |
+| `40` | arm |
+| `62` | x86_64 |
+| `183` | arm64 |
+
+The verifier parses the executable header directly. It does not require `readelf`.
+
+### 7.4 Architecture normalization
+
+The verifier normalizes common architecture names before comparing them.
+
+This allows equivalent names such as `AMD64` and `x86_64` to be treated consistently.
+
+The expected architecture can be supplied explicitly when a build environment needs to validate a target different from the host's default architecture.
+
+### 7.5 Verification failures
+
+Verification is intended to fail closed.
+
+A missing artifact, duplicate artifact, malformed executable header, unsupported architecture, invalid bundle metadata, or architecture mismatch must cause the build to fail.
+
+A successful deployment command alone is not sufficient evidence that a valid native application was produced.
+
+## 8. Automated Desktop Packaging
+
+Native desktop packaging is automated through:
+
+```text
+.github/workflows/desktop-package.yml
+```
+
+This workflow is separate from the regular CI workflow.
+
+The packaging workflow builds on native GitHub-hosted runners for:
+
+- macOS
+- Windows
+- Ubuntu Linux
+
+Each platform job:
+
+1. Checks out the repository.
+2. Sets up Python 3.12.
+3. Installs the GUI dependencies.
+4. Installs any required platform system dependencies.
+5. Runs the appropriate native build script.
+6. Uploads the resulting `dist/` directory as a workflow artifact.
+
+Artifacts are uploaded using `actions/upload-artifact@v4`.
+
+The artifact names follow this pattern:
+
+```text
+wce-desktop-macos
+wce-desktop-windows
+wce-desktop-linux
+```
+
+The configured artifact retention period is 14 days.
+
+The workflow supports:
+
+- Pushes to `main`.
+- Pull requests.
+- Manual execution through `workflow_dispatch`.
+
+The packaging workflow is intended to catch platform-specific deployment and packaging failures that ordinary unit tests cannot detect.
+
+A successful regular CI test run does not replace a successful native packaging run.
+
+## 9. Testing and Release Validation
+
+### 9.1 Automated tests
+
+Deployment preparation and artifact verification are covered by automated tests.
+
+Relevant test modules include:
+
+```text
+tests/test_deployment_configuration.py
+tests/test_deployment_verification.py
+tests/test_macos_bundle_metadata.py
+```
+
+The tests cover:
+
+- Deployment configuration validation.
+- Host platform validation.
+- Deployment specification normalization.
+- Missing or invalid deployment settings.
+- PE header parsing.
+- ELF header parsing.
+- Mach-O header parsing.
+- Architecture detection and mismatch handling.
+- Missing and duplicate artifacts.
+- macOS application bundle metadata.
+- Invalid and truncated executable headers.
+
+The standard project verification commands remain:
 
 ```bash
 pytest -q
@@ -235,124 +478,125 @@ ruff format --check .
 git diff --check
 ```
 
-Build the Python distribution:
+### 9.2 Native packaging tests
+
+Native packaging should be validated through the desktop packaging workflow.
+
+The macOS build can also be run locally:
 
 ```bash
-python -m pip install --upgrade build
-python -m build
+./scripts/build_gui_macos.sh
 ```
 
-The Python distribution and the standalone desktop application are separate deliverables.
+The Windows build can be run locally:
 
-### Verify the core installation
+```powershell
+.\scripts\build_gui_windows.ps1
+```
 
-A clean environment should be able to install the wheel without installing PySide6:
+The Linux build can be run locally:
 
 ```bash
-python3.12 -m venv /tmp/wce-core-check
-
-/tmp/wce-core-check/bin/python -m pip install --upgrade pip
-/tmp/wce-core-check/bin/python -m pip install dist/*.whl
-
-/tmp/wce-core-check/bin/python -c \
-  "import importlib.util; assert importlib.util.find_spec('PySide6') is None"
-
-/tmp/wce-core-check/bin/wce --help
-/tmp/wce-core-check/bin/wce-gui --help
+./scripts/build_gui_linux.sh
 ```
 
-The GUI help command should not require importing Qt.
+The output of each build must pass the shared artifact verification step.
 
-### Verify the standalone application
+### 9.3 Physical application testing
 
-A successful compilation is not sufficient by itself.
+A successful package build does not prove that the application launches correctly on every supported operating system.
 
-Test the generated application outside the development environment:
+The following physical validation remains necessary:
 
-1. Copy the generated application to a location outside the repository.
-2. Launch it from a working directory unrelated to the repository.
-3. Verify that it opens without the development virtual environment.
-4. Confirm that the main navigation and project workflows work.
-5. Confirm that application data is stored in the expected user configuration locations.
-6. Inspect the generated executable and bundled libraries for the expected native architecture.
+- Launch the macOS application outside the repository.
+- Confirm that the application does not depend on the developer's active virtual environment.
+- Confirm that the application can create and open WCE projects.
+- Confirm that project-local and external asset workflows function.
+- Confirm that the application can close and reopen without corrupting project data.
+- Test the Windows application on a native Windows system.
+- Test the Linux application on a supported native Linux system.
 
-On macOS, inspect the bundle metadata:
+The macOS application has already been built and physically smoke-tested on Apple Silicon.
 
-```bash
-plutil -p "dist/World Construction Engine.app/Contents/Info.plist"
-```
+Physical Windows and Linux testing is deferred. Native CI packaging remains required in the meantime.
 
-Inspect the bundled executable:
+## 10. Known Release Limitations
 
-```bash
-file "dist/World Construction Engine.app/Contents/MacOS/"*
-```
+The deployment pipeline establishes repeatable native packaging and artifact verification. It does not yet constitute a complete public distribution and release-signing system.
 
-The product name and version should identify WCE rather than an internal Python launcher name.
+The following items remain release requirements.
 
-## 6. Application data locations
+### 10.1 Bundle identifier
 
-Application configuration and user data should remain outside the installation directory.
+The current macOS bundle identifier is provisional.
 
-Expected platform-specific configuration locations:
+A project-owned reverse-DNS identifier must be selected before public distribution.
 
-| Platform | Configuration location |
-| --- | --- |
-| macOS | `~/Library/Application Support/WCE` |
-| Windows | `%APPDATA%/WCE` |
-| Linux | `$XDG_CONFIG_HOME/WCE`, or `~/.config/WCE` when `XDG_CONFIG_HOME` is unset |
+### 10.2 Application icon
 
-Project data should remain in user-selected project locations rather than being written into the packaged application bundle.
+The WCE application icon has not yet been finalized.
 
-## 7. Continuous integration
+The current application may use the default PySide6 or deployment-tool icon.
 
-Continuous integration should verify:
+A project-owned icon should be created and integrated as part of the desktop polish and release work.
 
-- Core tests.
-- GUI tests on supported platforms.
-- Ruff linting.
-- Ruff formatting.
-- Python package build.
-- Core-only installation without PySide6.
-- CLI and GUI help entry points.
+### 10.3 Code signing and notarization
 
-Native standalone packaging should be validated on native operating-system runners.
+macOS code signing and notarization are not yet configured.
 
-A passing test matrix does not, by itself, establish that a distributable application bundle launches correctly on every operating system.
+A release pipeline must define:
 
-## 8. Licensing and third-party components
+- Developer signing identity.
+- Secure certificate handling.
+- Signing and verification steps.
+- Notarization submission.
+- Notarization status validation.
+- Stapling and final validation.
 
-WCE is distributed under the MIT license.
+Signing credentials must not be committed to the repository.
 
-The standalone application includes third-party components, including Python, PySide6, Qt, Nuitka, and other runtime dependencies.
+### 10.4 Windows signing
 
-Before distributing a packaged application:
+Windows code signing is not yet configured.
 
-1. Review the licenses of all bundled dependencies.
-2. Include the required third-party notices and license texts.
-3. Verify applicable Qt and PySide6 distribution requirements.
-4. Confirm that the distribution process preserves required notices.
+A public release pipeline should define certificate management and executable signing.
 
-See `docs/third-party/licensing.md` for the project's licensing inventory.
+### 10.5 Clean-machine validation
 
-## 9. Current release limitations
+Native packaging and header verification do not guarantee that every runtime dependency is correctly bundled.
 
-The deployment process currently focuses on producing native standalone application builds.
+Clean-machine launch testing remains necessary before public release.
 
-The following release capabilities are not yet established:
+## 11. Future Deployment Integration
 
-- Automated application updates.
-- Platform-specific installer generation.
-- macOS code signing and notarization.
-- Windows code signing.
-- A signed release manifest.
-- A finalized custom WCE application icon.
-- Automated cross-platform packaged-application launch testing.
+Desktop deployment is one part of the broader WCE architecture.
 
-These should be addressed before treating the desktop application as a fully production-ready public release.
+The application is intended to become the central authoring and management environment for structured worldbuilding projects.
 
-## 10. Release principle
+Future deployment-related work may include:
 
-The packaged application must be independently launchable and must not depend on the source repository, the developer's virtual environment, or development-only tools.
+- Visual previews of generated assets.
+- Blueprint and concept-art thumbnail galleries.
+- Generated image and Unreal Engine output management.
+- Application update and release management.
+- Improved project recovery and diagnostics.
+- Installer and distribution packaging.
+- Release signing and notarization.
 
-A release should only be considered verified after its native build, clean-environment launch, core functionality, and distribution requirements have been checked.
+These capabilities should build on the existing project, asset, and provenance architecture rather than introducing a separate deployment-only data model.
+
+## 12. Completion Criteria
+
+The desktop deployment milestone is considered complete when:
+
+- Deployment settings are validated from the canonical project configuration.
+- Platform-specific build scripts work through a shared preparation process.
+- Native artifacts are checked by the shared verifier.
+- macOS, Windows, and Linux native packaging jobs pass in CI.
+- The macOS application has been physically smoke-tested.
+- Deployment documentation accurately describes the build and verification process.
+- Remaining public-release requirements are documented.
+
+Physical Windows and Linux launch testing remains a deferred validation task, not a reason to block completion of the automated packaging milestone.
+
+Public distribution is not considered complete until the outstanding signing, identifier, icon, and clean-machine validation requirements have been addressed.

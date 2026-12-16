@@ -9,15 +9,12 @@ fi
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_ROOT"
 
-if ! command -v python >/dev/null 2>&1; then
-    echo "Python was not found. Activate the WCE virtual environment first." >&2
-    exit 1
-fi
-
-if ! command -v pyside6-deploy >/dev/null 2>&1; then
-    echo "Install the WCE GUI extra first: python -m pip install -e '.[gui]'" >&2
-    exit 1
-fi
+for command_name in python pyside6-deploy xcode-select xcrun plutil; do
+    if ! command -v "$command_name" >/dev/null 2>&1; then
+        echo "Required build command was not found: $command_name" >&2
+        exit 1
+    fi
+done
 
 if ! xcode-select -p >/dev/null 2>&1; then
     echo "Xcode Command Line Tools are required." >&2
@@ -29,12 +26,8 @@ if ! xcrun --find dyld_info >/dev/null 2>&1; then
     exit 1
 fi
 
-if [[ ! -x "/usr/libexec/PlistBuddy" ]]; then
-    echo "macOS PlistBuddy is required for application metadata." >&2
-    exit 1
-fi
-
 echo "Preparing deployment configuration..."
+
 python scripts/prepare_gui_deployment.py --platform macos
 
 echo
@@ -66,44 +59,22 @@ fi
 echo
 echo "Applying application bundle metadata..."
 
-set_plist_value() {
-    local key="$1"
-    local value="$2"
-
-    if /usr/libexec/PlistBuddy \
-        -c "Print :${key}" \
-        "$INFO_PLIST" >/dev/null 2>&1; then
-        /usr/libexec/PlistBuddy \
-            -c "Set :${key} ${value}" \
-            "$INFO_PLIST"
-    else
-        /usr/libexec/PlistBuddy \
-            -c "Add :${key} string ${value}" \
-            "$INFO_PLIST"
-    fi
-}
-
-set_plist_value "CFBundleDisplayName" "World Construction Engine"
-set_plist_value "CFBundleName" "World Construction Engine"
-set_plist_value "CFBundleShortVersionString" "0.1.0"
-set_plist_value "CFBundleVersion" "0.1.0"
-
-plutil -lint "$INFO_PLIST"
-
-echo
-echo "macOS application bundle created:"
-echo "$APP_BUNDLE"
-
-echo
-echo "Application metadata:"
-plutil -p "$INFO_PLIST"
-
-echo
-echo "Applying application bundle metadata..."
-
 python scripts/set_macos_bundle_metadata.py "$INFO_PLIST"
 
 echo
 echo "Validating application metadata..."
 
 plutil -lint "$INFO_PLIST"
+
+echo
+echo "Verifying native application artifact..."
+
+python scripts/verify_gui_artifact.py \
+    --platform macos \
+    --dist dist
+
+echo
+echo "macOS application bundle created:"
+echo "$APP_BUNDLE"
+
+plutil -p "$INFO_PLIST"

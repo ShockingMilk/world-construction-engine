@@ -19,42 +19,29 @@ if ! command -v pyside6-deploy >/dev/null 2>&1; then
     exit 1
 fi
 
-if ! command -v readelf >/dev/null 2>&1; then
-    echo "The readelf utility is required for deployment." >&2
-    exit 1
-fi
-
 echo "Preparing deployment configuration..."
+
 python scripts/prepare_gui_deployment.py --platform linux
 
 echo
 echo "Building World Construction Engine..."
+
 pyside6-deploy \
     --config-file pysidedeploy.spec \
     --force \
     --mode standalone
 
-EXECUTABLES=()
-
-while IFS= read -r -d '' executable; do
-    EXECUTABLES+=("$executable")
-done < <(
-    find dist -type f -name "wce_gui_launcher.bin" -print0 2>/dev/null
-)
-
-if [[ "${#EXECUTABLES[@]}" -ne 1 ]]; then
-    echo "Expected exactly one dist/wce_gui_launcher.bin deployment artifact; found ${#EXECUTABLES[@]}." >&2
+if [[ ! -d "dist" ]]; then
+    echo "Deployment output directory was not created: dist" >&2
     exit 1
 fi
 
-EXECUTABLE="${EXECUTABLES[0]}"
-
 echo
-echo "Validating Linux executable..."
-readelf -h "$EXECUTABLE" >/dev/null
-readelf -d "$EXECUTABLE" >/dev/null
+echo "Verifying native application artifact..."
+
+python scripts/verify_gui_artifact.py \
+    --platform linux \
+    --dist dist
 
 echo
 echo "Linux deployment completed."
-echo "Executable: $EXECUTABLE"
-echo "Standalone directory: $(dirname "$EXECUTABLE")"

@@ -15,22 +15,59 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PROJECT_FILE = PROJECT_ROOT / "pyproject.toml"
 DEPLOYMENT_SPEC = PROJECT_ROOT / "pysidedeploy.spec"
 
+HOST_PLATFORMS = {
+    "darwin": "macos",
+    "win32": "windows",
+    "linux": "linux",
+}
 
-def load_deployment_settings(project_file: Path) -> dict[str, Any]:
-    """Load the canonical PySide6 deployment settings."""
+
+def load_deployment_settings(
+    project_file: Path,
+) -> dict[str, Any]:
+    """Load and validate the canonical PySide6 deployment settings."""
 
     project_data = tomllib.loads(project_file.read_text(encoding="utf-8"))
 
     try:
         settings = project_data["tool"]["pyside6"]["deploy"]
-    except KeyError as exc:
+
+    except (KeyError, TypeError) as exc:
         raise ValueError("pyproject.toml must define [tool.pyside6.deploy].") from exc
 
-    required = ("title", "input_file", "exec_directory", "mode", "extra_args")
-    missing = [key for key in required if not settings.get(key)]
+    if not isinstance(settings, dict):
+        raise ValueError("[tool.pyside6.deploy] must be a TOML table.")
+
+    required = (
+        "title",
+        "input_file",
+        "exec_directory",
+        "mode",
+        "extra_args",
+    )
+
+    missing = [
+        key
+        for key in required
+        if (not isinstance(settings.get(key), str) or not settings[key].strip())
+    ]
 
     if missing:
-        raise ValueError("Missing PySide6 deployment settings: " + ", ".join(missing))
+        raise ValueError("Missing or invalid PySide6 deployment settings: " + ", ".join(missing))
+
+    if Path(settings["input_file"]).is_absolute():
+        raise ValueError("The PySide6 deployment input_file must be project-relative.")
+
+    if Path(settings["exec_directory"]).is_absolute():
+        raise ValueError("The PySide6 deployment exec_directory must be project-relative.")
+
+    launcher = project_file.parent / settings["input_file"]
+
+    if not launcher.is_file():
+        raise FileNotFoundError(f"Configured PySide6 launcher does not exist: {launcher}")
+
+    if settings["mode"] != "standalone":
+        raise ValueError("WCE desktop deployment must use standalone mode.")
 
     return settings
 
@@ -62,11 +99,20 @@ def normalize_deployment_spec(
     spec_path: Path,
     settings: dict[str, Any],
 ) -> None:
-    """Apply project-owned and platform-specific settings to the local spec."""
+    """Apply project-owned settings while preserving generated platform settings."""
 
     parser = configparser.ConfigParser(interpolation=None)
 
-    if not parser.read(spec_path, encoding="utf-8"):
+    try:
+        loaded_files = parser.read(
+            spec_path,
+            encoding="utf-8",
+        )
+
+    except configparser.Error as exc:
+        raise ValueError(f"Invalid deployment configuration {spec_path}: {exc}") from exc
+
+    if not loaded_files:
         raise ValueError(f"Unable to read deployment configuration: {spec_path}")
 
     for section in ("app", "nuitka"):
@@ -79,12 +125,14 @@ def normalize_deployment_spec(
     parser["app"]["project_file"] = "pyproject.toml"
     parser["app"]["exec_directory"] = str(settings["exec_directory"])
 
-    extra_args = str(settings["extra_args"])
-
     parser["nuitka"]["mode"] = str(settings["mode"])
-    parser["nuitka"]["extra_args"] = extra_args
+    parser["nuitka"]["extra_args"] = str(settings["extra_args"])
 
-    with spec_path.open("w", encoding="utf-8", newline="\n") as file:
+    with spec_path.open(
+        "w",
+        encoding="utf-8",
+        newline="\n",
+    ) as file:
         parser.write(file)
 
 
@@ -92,14 +140,29 @@ def build_parser() -> argparse.ArgumentParser:
     """Build command-line arguments for deployment preparation."""
 
     parser = argparse.ArgumentParser(
-        description="Prepare the local WCE PySide6 deployment configuration."
+        description=("Prepare the local WCE PySide6 deployment configuration.")
     )
+
     parser.add_argument(
         "--platform",
         choices=("macos", "windows", "linux"),
         required=True,
     )
+
     return parser
+
+
+def validate_host_platform(platform_name: str) -> None:
+    """Ensure a native build is prepared on its matching operating system."""
+
+    host_platform = HOST_PLATFORMS.get(sys.platform)
+
+    if host_platform != platform_name:
+        raise ValueError(
+            f"Requested {platform_name} deployment on a "
+            f"{host_platform or sys.platform} host. "
+            "Build each standalone application on its native operating system."
+        )
 
 
 def main() -> int:
@@ -108,19 +171,28 @@ def main() -> int:
     arguments = build_parser().parse_args()
 
     try:
+        validate_host_platform(arguments.platform)
+
         settings = load_deployment_settings(PROJECT_FILE)
+
         ensure_deployment_spec(DEPLOYMENT_SPEC)
+
         normalize_deployment_spec(
             DEPLOYMENT_SPEC,
             settings,
         )
+
     except (
         OSError,
         ValueError,
         KeyError,
+        configparser.Error,
         subprocess.CalledProcessError,
     ) as exc:
-        print(f"WCE deployment preparation failed: {exc}", file=sys.stderr)
+        print(
+            f"WCE deployment preparation failed: {exc}",
+            file=sys.stderr,
+        )
         return 1
 
     print(f"Deployment configuration prepared: {DEPLOYMENT_SPEC}")
