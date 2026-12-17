@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +20,19 @@ HOST_PLATFORMS = {
     "win32": "windows",
     "linux": "linux",
 }
+
+
+def is_absolute_project_path(value: str) -> bool:
+    """Recognize absolute paths regardless of the host operating system."""
+
+    posix_path = PurePosixPath(value)
+    windows_path = PureWindowsPath(value)
+
+    return (
+        Path(value).is_absolute()
+        or posix_path.is_absolute()
+        or bool(windows_path.drive or windows_path.root)
+    )
 
 
 def load_deployment_settings(
@@ -55,11 +68,9 @@ def load_deployment_settings(
     if missing:
         raise ValueError("Missing or invalid PySide6 deployment settings: " + ", ".join(missing))
 
-    if Path(settings["input_file"]).is_absolute():
-        raise ValueError("The PySide6 deployment input_file must be project-relative.")
-
-    if Path(settings["exec_directory"]).is_absolute():
-        raise ValueError("The PySide6 deployment exec_directory must be project-relative.")
+    for setting_name in ("input_file", "exec_directory"):
+        if is_absolute_project_path(settings[setting_name]):
+            raise ValueError(f"The PySide6 deployment {setting_name} must be project-relative.")
 
     launcher = project_file.parent / settings["input_file"]
 
@@ -98,6 +109,7 @@ def ensure_deployment_spec(spec_path: Path) -> None:
 def normalize_deployment_spec(
     spec_path: Path,
     settings: dict[str, Any],
+    platform_name: str | None = None,
 ) -> None:
     """Apply project-owned settings while preserving generated platform settings."""
 
@@ -126,7 +138,12 @@ def normalize_deployment_spec(
     parser["app"]["exec_directory"] = str(settings["exec_directory"])
 
     parser["nuitka"]["mode"] = str(settings["mode"])
-    parser["nuitka"]["extra_args"] = str(settings["extra_args"])
+    extra_args = str(settings["extra_args"]).split()
+
+    if platform_name == "windows" and "--assume-yes-for-downloads" not in extra_args:
+        extra_args.append("--assume-yes-for-downloads")
+
+    parser["nuitka"]["extra_args"] = " ".join(extra_args)
 
     with spec_path.open(
         "w",
@@ -180,6 +197,7 @@ def main() -> int:
         normalize_deployment_spec(
             DEPLOYMENT_SPEC,
             settings,
+            arguments.platform,
         )
 
     except (

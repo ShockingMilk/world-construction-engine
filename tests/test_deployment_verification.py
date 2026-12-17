@@ -217,13 +217,18 @@ def test_elf_architecture_rejects_invalid_byte_order(
 
 def test_linux_verifier_requires_executable_permission(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     dist = tmp_path / "dist"
     dist.mkdir()
 
     executable = make_elf(dist / "wce_gui_launcher.bin")
-
     executable.chmod(0o644)
+
+    monkeypatch.setattr(
+        "scripts.verify_gui_artifact.os.access",
+        lambda path, mode: False,
+    )
 
     with pytest.raises(
         ValueError,

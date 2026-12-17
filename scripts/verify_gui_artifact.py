@@ -172,9 +172,7 @@ def _pe_architecture(path: Path) -> str:
     try:
         return architectures[machine]
     except KeyError as exc:
-        raise ValueError(
-            f"Unsupported Windows PE machine: 0x{machine:04X}"
-        ) from exc
+        raise ValueError(f"Unsupported Windows PE machine: 0x{machine:04X}") from exc
 
 
 def _elf_architecture(path: Path) -> str:

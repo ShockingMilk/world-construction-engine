@@ -355,3 +355,79 @@ def test_deployment_host_platform_validation(
             match="native operating system",
         ):
             validate_host_platform(requested)
+
+
+def test_windows_deployment_enables_noninteractive_nuitka_downloads(
+    tmp_path: Path,
+) -> None:
+    spec_path = tmp_path / "pysidedeploy.spec"
+    spec_path.write_text(
+        """
+[app]
+title = Old Title
+project_dir = .
+input_file = old.py
+project_file =
+exec_directory = old-dist
+
+[nuitka]
+mode = onefile
+extra_args = --old-option
+""".strip(),
+        encoding="utf-8",
+    )
+
+    settings = {
+        "title": "World Construction Engine",
+        "input_file": "wce_gui_launcher.py",
+        "exec_directory": "dist",
+        "mode": "standalone",
+        "extra_args": "--quiet --noinclude-qt-translations --disable-ccache",
+    }
+
+    normalize_deployment_spec(
+        spec_path,
+        settings,
+        "windows",
+    )
+
+    parser = configparser.ConfigParser(interpolation=None)
+    assert parser.read(spec_path, encoding="utf-8")
+
+    extra_args = parser["nuitka"]["extra_args"].split()
+
+    assert "--assume-yes-for-downloads" in extra_args
+    assert "--disable-ccache" in extra_args
+
+
+@pytest.mark.parametrize(
+    "launcher",
+    [
+        "/tmp/launcher.py",
+        "C:\\\\tmp\\\\launcher.py",
+        "\\\\server\\\\share\\\\launcher.py",
+    ],
+)
+def test_deployment_settings_reject_absolute_paths_on_all_platforms(
+    tmp_path: Path,
+    launcher: str,
+) -> None:
+    project_file = tmp_path / "pyproject.toml"
+
+    project_file.write_text(
+        f"""
+[tool.pyside6.deploy]
+title = "World Construction Engine"
+input_file = "{launcher}"
+exec_directory = "dist"
+mode = "standalone"
+extra_args = "--quiet"
+""".strip(),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="must be project-relative",
+    ):
+        load_deployment_settings(project_file)
