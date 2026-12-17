@@ -1,0 +1,11 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "0.1.0",
+  "FriendlyName": "WCEBridge",
+  "Description": "Editor-only bridge for importing validated World Construction Engine exchange documents.",
+  "Category": "Editor",
+  "CanContainContent": true,
+  "IsBetaVersion": true,
+  "Installed": false
+}

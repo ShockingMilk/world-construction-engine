@@ -2,7 +2,7 @@
 
 ## 1. Current State
 
-**Active milestone:** Stage 6 — Desktop Application Completion
+**Active milestone:** Stage 7 — Unreal Engine Integration
 
 **Repository:** `ShockingMilk/world-construction-engine`
 
@@ -12,7 +12,7 @@ The repository is the authoritative source of truth. This document summarizes ve
 
 WCE has progressed through its initial Python foundation, application service stabilization, project and asset management, project transfer, and desktop application implementation.
 
-Stage 6 is completing the initial desktop application and its cross-platform packaging infrastructure.
+Stage 6 implementation has progressed through desktop deployment and cross-platform packaging. Its formal closure still depends on confirming the latest native package workflow and reconciling the final verification checklist. Stage 7 work is proceeding while those remaining release-readiness checks are tracked separately.
 
 ## 2. Completed Milestones
 
@@ -257,6 +257,18 @@ Planned areas include:
 - Repeatable Unreal-side construction and verification.
 
 The integration must consume authoritative WCE project data rather than introduce a disconnected parallel source of truth.
+
+#### Current Stage 7 implementation checkpoint
+
+- [x] 7A.1 — Versioned WCE-to-Unreal exchange contract.
+- [x] 7A.2 — `wce unreal export` CLI workflow.
+- [ ] 7A.3 — WCEBridge Unreal Editor plugin and schematic region blockout; implementation batch prepared, local verification and Unreal 5.9 smoke testing pending.
+- [ ] 7A.4 — Versioned Unreal result manifest and WCE result-import workflow; implementation batch prepared, local verification pending.
+
+The first bridge remains Editor-only and uses Unreal's embedded Python. It is
+not a packaged-game runtime integration. The initial generated region layout
+is schematic and non-authoritative because the current WCE blueprint schema
+does not define spatial coordinates or boundaries.
 
 ### Stage 8 — Visual Asset Management
 

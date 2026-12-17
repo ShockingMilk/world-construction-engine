@@ -125,3 +125,33 @@ wce unreal export \
 The resulting document is ready for the WCEBridge Unreal Editor importer.
 Region placement remains schematic until authoritative spatial definitions
 are added to the WCE blueprint schema.
+
+## WCEBridge Editor plugin
+
+The initial plugin source is in `Plugins/WCEBridge/`. Install it into the
+Unreal project's `Plugins/` directory, enable **Python Editor Script Plugin**
+and **Editor Scripting Utilities**, enable WCEBridge, and restart the editor
+if prompted. See `docs/architecture/wcebridge-plugin.md` for the complete
+installation and Python-console workflow.
+
+The plugin validates the exchange before creating actors. Its initial output
+is one basic cube per region, arranged by stable region ID in the
+`schematic-region-grid-v1` layout. Generated actors carry export ID, blueprint
+fingerprint, and region ID tags. Existing generated actors are not replaced;
+re-importing the same export into the same level is rejected. The plugin
+attempts compensating cleanup if an import fails partway through.
+
+After generation, save the Unreal level and return the result manifest to WCE:
+
+```bash
+wce unreal import-result <project-path> <exchange.json> <result.json>
+```
+
+WCE validates the result against the exchange, rebuilds the exchange from the
+current project blueprint, and rejects stale revisions before registering the
+result manifest as a `generated` project asset. See
+`docs/architecture/unreal-result-format.md` for the result contract.
+
+The result manifest stores Unreal object paths as references. It does not
+copy Unreal actors or level packages into WCE's asset storage. The level must
+be saved in Unreal for those references to remain durable.

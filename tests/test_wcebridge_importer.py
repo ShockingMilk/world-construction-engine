@@ -1,0 +1,195 @@
+"""Unreal Editor importer behavior tested with a small fake editor API."""
+
+from __future__ import annotations
+
+import json
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+from worldengine.integrations.unreal.exchange import (
+    create_exchange_document,
+    write_exchange_document,
+)
+
+PLUGIN_PYTHON = Path(__file__).resolve().parents[1] / "Plugins" / "WCEBridge" / "Content" / "Python"
+if str(PLUGIN_PYTHON) not in sys.path:
+    sys.path.insert(0, str(PLUGIN_PYTHON))
+
+from wcebridge.importer import import_exchange  # noqa: E402
+
+
+class FakeVector:
+    def __init__(self, x: float, y: float, z: float) -> None:
+        self.x, self.y, self.z = x, y, z
+
+
+class FakeComponent:
+    def __init__(self) -> None:
+        self.mesh = None
+
+    def set_static_mesh(self, mesh) -> None:
+        self.mesh = mesh
+
+
+class FakeActor:
+    def __init__(self, location) -> None:
+        self.location = location
+        self.component = FakeComponent()
+        self.tags: list[str] = []
+        self.label = "StaticMeshActor"
+        self.folder = ""
+
+    def get_component_by_class(self, component_class):
+        return self.component
+
+    def set_actor_label(self, label: str, mark_dirty: bool = True) -> None:
+        self.label = label
+
+    def get_actor_label(self) -> str:
+        return self.label
+
+    def set_folder_path(self, folder: str) -> None:
+        self.folder = folder
+
+    def get_path_name(self) -> str:
+        return f"/Game/Maps/Main.Main:PersistentLevel.{self.label.replace(' ', '_')}"
+
+
+class FakeSubsystem:
+    def __init__(self, fail_on_spawn: int | None = None) -> None:
+        self.actors: list[FakeActor] = []
+        self.spawn_count = 0
+        self.fail_on_spawn = fail_on_spawn
+
+    def get_all_level_actors(self):
+        return list(self.actors)
+
+    def spawn_actor_from_class(self, actor_class, location, rotation):
+        self.spawn_count += 1
+        if self.spawn_count == self.fail_on_spawn:
+            return None
+        actor = FakeActor(location)
+        self.actors.append(actor)
+        return actor
+
+    def destroy_actor(self, actor) -> bool:
+        self.actors.remove(actor)
+        return True
+
+
+class FakeWorld:
+    class Package:
+        @staticmethod
+        def get_name() -> str:
+            return "/Game/Maps/Main"
+
+    @staticmethod
+    def get_outermost():
+        return FakeWorld.Package()
+
+
+def _fake_unreal(subsystem: FakeSubsystem):
+    module = types.ModuleType("unreal")
+    module.EditorActorSubsystem = type("EditorActorSubsystem", (), {})
+    module.StaticMeshActor = type("StaticMeshActor", (), {})
+    module.StaticMeshComponent = type("StaticMeshComponent", (), {})
+    module.Vector = FakeVector
+    module.Rotator = lambda: object()
+    module.get_editor_subsystem = lambda subsystem_class: subsystem
+    module.EditorAssetLibrary = types.SimpleNamespace(load_asset=lambda path: object())
+    module.EditorLevelLibrary = types.SimpleNamespace(get_editor_world=lambda: FakeWorld())
+    module.SystemLibrary = types.SimpleNamespace(get_engine_version=lambda: "5.9.0-test")
+    module.log = lambda message: None
+    module.log_error = lambda message: None
+    return module
+
+
+def _exchange(tmp_path: Path) -> Path:
+    root = tmp_path / "project"
+    blueprints = root / "blueprints"
+    blueprints.mkdir(parents=True)
+    (root / "wce-project.yaml").write_text(
+        """\
+schema_version: "1.0"
+project:
+  id: "11111111-1111-4111-8111-111111111111"
+  name: "Importer Test"
+  description: ""
+  created_at: "2026-01-01T00:00:00+00:00"
+  updated_at: "2026-01-01T00:00:00+00:00"
+blueprints:
+  directory: blueprints
+assets:
+  storage_mode: project
+  directory: assets
+
+""",
+        encoding="utf-8",
+    )
+    blueprint = blueprints / "world.yaml"
+    blueprint.write_text(
+        """\
+schema_version: "1.0"
+id: test-world
+name: Test World
+regions:
+  - id: north
+    name: Northern Reach
+    biome: forest
+  - id: south
+    name: Southern Reach
+    biome: grassland
+
+""",
+        encoding="utf-8",
+    )
+    document = create_exchange_document(root, blueprint)
+    path = tmp_path / "exchange.json"
+    write_exchange_document(document, path)
+    return path
+
+
+def test_importer_generates_regions_and_result_manifest(tmp_path: Path, monkeypatch) -> None:
+    exchange = _exchange(tmp_path)
+    result_path = tmp_path / "result.json"
+    subsystem = FakeSubsystem()
+    monkeypatch.setitem(sys.modules, "unreal", _fake_unreal(subsystem))
+
+    returned = import_exchange(str(exchange), str(result_path))
+
+    assert returned == str(result_path.resolve())
+    assert len(subsystem.actors) == 2
+    payload = json.loads(result_path.read_text(encoding="utf-8"))
+    assert {actor["region_id"] for actor in payload["generated_actors"]} == {"north", "south"}
+    assert all(
+        any(tag.startswith("WCE_EXPORT_ID=") for tag in actor.tags) for actor in subsystem.actors
+    )
+
+
+def test_importer_rejects_duplicate_export_without_mutation(tmp_path: Path, monkeypatch) -> None:
+    exchange = _exchange(tmp_path)
+    subsystem = FakeSubsystem()
+    monkeypatch.setitem(sys.modules, "unreal", _fake_unreal(subsystem))
+    import_exchange(str(exchange), str(tmp_path / "first-result.json"))
+    actor_count = len(subsystem.actors)
+
+    with pytest.raises(ValueError, match="already been imported"):
+        import_exchange(str(exchange), str(tmp_path / "second-result.json"))
+
+    assert len(subsystem.actors) == actor_count
+
+
+def test_importer_rolls_back_actors_after_partial_failure(tmp_path: Path, monkeypatch) -> None:
+    exchange = _exchange(tmp_path)
+    result_path = tmp_path / "result.json"
+    subsystem = FakeSubsystem(fail_on_spawn=2)
+    monkeypatch.setitem(sys.modules, "unreal", _fake_unreal(subsystem))
+
+    with pytest.raises(RuntimeError, match="failed to spawn"):
+        import_exchange(str(exchange), str(result_path))
+
+    assert subsystem.actors == []
+    assert not result_path.exists()

@@ -15,9 +15,17 @@ from worldengine.application import (
 from worldengine.config import load_settings
 from worldengine.integrations.unreal.exchange import (
     create_exchange_document,
+    load_exchange_document,
     write_exchange_document,
 )
-from worldengine.projects.manifest import PROJECT_MANIFEST_FILENAME
+from worldengine.integrations.unreal.result import (
+    load_result_document,
+    validate_result_against_exchange,
+)
+from worldengine.projects.manifest import (
+    PROJECT_MANIFEST_FILENAME,
+    load_project_manifest,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -164,6 +172,14 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Replace an existing exchange file at the output path.",
     )
+
+    unreal_import_result = unreal_commands.add_parser(
+        "import-result",
+        help="Validate and register an Unreal generation result in a WCE project.",
+    )
+    unreal_import_result.add_argument("project_path", type=Path)
+    unreal_import_result.add_argument("exchange_path", type=Path)
+    unreal_import_result.add_argument("result_path", type=Path)
 
     return parser
 
@@ -389,6 +405,67 @@ def _unreal_export_command(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def _unreal_import_result_command(arguments: argparse.Namespace) -> int:
+    """Validate a returned Unreal manifest and register it as a generated asset."""
+
+    project_path = arguments.project_path.expanduser().resolve()
+    exchange_path = arguments.exchange_path.expanduser().resolve()
+    result_path = arguments.result_path.expanduser().resolve()
+
+    if not result_path.is_file():
+        raise FileNotFoundError(f"Unreal result manifest does not exist: {result_path}")
+
+    exchange = load_exchange_document(exchange_path)
+    result = load_result_document(result_path)
+    validate_result_against_exchange(result, exchange)
+
+    manifest = load_project_manifest(project_path)
+    if manifest.project.id != result.project_id:
+        raise ValueError("Unreal result belongs to a different WCE project.")
+
+    blueprint_path = (project_path / exchange.blueprint.source_path).resolve()
+    current_exchange = create_exchange_document(project_path, blueprint_path)
+    if current_exchange.export_id != result.source_export_id:
+        raise ValueError("The current blueprint revision no longer matches the Unreal result.")
+
+    settings = load_settings(arguments.config)
+    context = create_application_context(settings)
+    project = context.project_service.open(project_path)
+    record = context.asset_service.import_file(
+        project.project_id,
+        result_path,
+        name=f"{result.blueprint_id}-unreal-result.json",
+        description=(
+            f"Unreal Engine {result.unreal_engine_version} generation result "
+            f"for blueprint {result.blueprint_id}."
+        ),
+        category="generated",
+        tags=["unreal", "wcebridge"],
+        metadata={
+            "integration": "unreal",
+            "result_format_id": result.format_id,
+            "result_format_version": result.format_version,
+            "result_id": result.result_id,
+            "source_export_id": result.source_export_id,
+            "blueprint_id": result.blueprint_id,
+            "blueprint_fingerprint": result.blueprint_fingerprint,
+            "unreal_engine_version": result.unreal_engine_version,
+            "wcebridge_version": result.wcebridge_version,
+            "level_package": result.level_package,
+            "generated_actor_count": len(result.generated_actors),
+        },
+    )
+
+    print("Unreal result validated and registered successfully.")
+    print(f"Project ID:  {project.project_id}")
+    print(f"Asset ID:    {record.id}")
+    print(f"Result ID:   {result.result_id}")
+    print(f"Export ID:   {result.source_export_id}")
+    print(f"Actors:      {len(result.generated_actors)}")
+    print(f"Asset path:  {record.relative_path}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the command-line application."""
 
@@ -402,6 +479,8 @@ def main(argv: list[str] | None = None) -> int:
         if arguments.command == "unreal":
             if arguments.unreal_command == "export":
                 return _unreal_export_command(arguments)
+            if arguments.unreal_command == "import-result":
+                return _unreal_import_result_command(arguments)
 
             return 2
 
