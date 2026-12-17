@@ -13,6 +13,11 @@ from worldengine.application import (
     create_application_context,
 )
 from worldengine.config import load_settings
+from worldengine.integrations.unreal.exchange import (
+    create_exchange_document,
+    write_exchange_document,
+)
+from worldengine.projects.manifest import PROJECT_MANIFEST_FILENAME
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -124,6 +129,41 @@ def build_parser() -> argparse.ArgumentParser:
     )
     construct_reconcile.add_argument("old_blueprint", type=Path)
     construct_reconcile.add_argument("new_blueprint", type=Path)
+
+    unreal = commands.add_parser(
+        "unreal",
+        help="Exchange validated WCE project data with Unreal Engine.",
+    )
+    unreal_commands = unreal.add_subparsers(
+        dest="unreal_command",
+        required=True,
+    )
+
+    unreal_export = unreal_commands.add_parser(
+        "export",
+        help="Export a validated project blueprint for Unreal Engine.",
+    )
+    unreal_export.add_argument(
+        "project_path",
+        type=Path,
+        help="Path to the WCE project directory.",
+    )
+    unreal_export.add_argument(
+        "blueprint_path",
+        type=Path,
+        help="Path to a blueprint inside the selected project.",
+    )
+    unreal_export.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="Destination path for the versioned exchange JSON file.",
+    )
+    unreal_export.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Replace an existing exchange file at the output path.",
+    )
 
     return parser
 
@@ -307,6 +347,48 @@ def _construct_command(
     return 2
 
 
+def _unreal_export_command(arguments: argparse.Namespace) -> int:
+    """Export a validated WCE project blueprint without mutating project state."""
+
+    project_path = arguments.project_path.expanduser().resolve()
+    blueprint_path = arguments.blueprint_path.expanduser().resolve()
+    output_path = arguments.output.expanduser().resolve()
+
+    protected_paths = {
+        (project_path / PROJECT_MANIFEST_FILENAME).resolve(),
+        blueprint_path,
+    }
+
+    if output_path in protected_paths:
+        raise ValueError(
+            "The exchange output path cannot replace the project manifest or source blueprint."
+        )
+
+    document = create_exchange_document(
+        project_path,
+        blueprint_path,
+    )
+
+    destination = write_exchange_document(
+        document,
+        output_path,
+        overwrite=arguments.overwrite,
+    )
+
+    print("Unreal exchange export created successfully.")
+    print(f"Project:           {document.project.name}")
+    print(f"Blueprint:         {document.blueprint.name}")
+    print(f"Blueprint ID:      {document.blueprint.id}")
+    print(f"Blueprint revision:{document.blueprint.fingerprint}")
+    print(f"Export ID:         {document.export_id}")
+    print(f"Format:            {document.format_id} {document.format_version}")
+    print(f"Output:            {destination}")
+    print()
+    print("Spatial note: region placement is schematic, not authoritative geography.")
+
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the command-line application."""
 
@@ -314,6 +396,15 @@ def main(argv: list[str] | None = None) -> int:
     arguments = parser.parse_args(argv)
 
     try:
+        # Export is intentionally independent of ApplicationContext.
+        # It reads the project manifest and blueprint directly and writes
+        # only the explicitly requested exchange document.
+        if arguments.command == "unreal":
+            if arguments.unreal_command == "export":
+                return _unreal_export_command(arguments)
+
+            return 2
+
         settings = load_settings(arguments.config)
         context = create_application_context(settings)
 

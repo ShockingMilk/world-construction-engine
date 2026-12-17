@@ -87,3 +87,41 @@ in their metadata or associated result manifest.
 
 A later blueprint revision must not silently overwrite or claim ownership
 of assets produced from an earlier revision.
+
+## WCE export command
+
+The first export workflow is available through the WCE CLI:
+
+```bash
+wce unreal export <project-path> <blueprint-path> --output <exchange.json>
+```
+
+The command:
+
+1. Loads and validates the WCE project manifest.
+2. Confirms that the selected blueprint is inside the project.
+3. Validates the blueprint and builds its deterministic construction plan.
+4. Creates a versioned exchange document with blueprint and export identities.
+5. Writes the exchange document to the explicitly selected output path.
+
+Existing output files are protected by default. Use `--overwrite` to
+explicitly replace an existing exchange file.
+
+The exporter does not initialize the application workspace, create tasks,
+register assets, or modify the project manifest or blueprint. Its only
+write is the requested exchange document.
+
+The output path cannot replace the project manifest or source blueprint.
+
+Example:
+
+```bash
+wce unreal export \
+  ~/Worlds/Yenutilasin \
+  ~/Worlds/Yenutilasin/blueprints/yenutilasin.yaml \
+  --output ~/Worlds/Yenutilasin/exports/unreal-exchange.json
+```
+
+The resulting document is ready for the WCEBridge Unreal Editor importer.
+Region placement remains schematic until authoritative spatial definitions
+are added to the WCE blueprint schema.
