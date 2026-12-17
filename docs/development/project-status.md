@@ -167,20 +167,20 @@ The bundle-identity implementation and documentation updates must be pushed and 
 - [x] Document future identifier changes and migration considerations.
 - [x] Clarify Unreal Engine's required roadmap status.
 - [x] Distinguish Stage 6 completion from public distribution readiness.
-- [ ] Apply and verify the final documentation batch.
-- [ ] Confirm README, deployment guide, and project status agree.
+- [x] Apply and verify the final documentation batch.
+- [x] Confirm README, deployment guide, and project status agree.
 
 ### 4.2 Final verification
 
-- [ ] Full local test suite.
-- [ ] Ruff lint.
-- [ ] Ruff formatting.
-- [ ] Git diff whitespace check.
-- [ ] macOS bundle metadata verification.
-- [ ] CI success on Windows, macOS, and Linux.
+- [x] Full local test suite.
+- [x] Ruff lint.
+- [x] Ruff formatting.
+- [x] Git diff whitespace check.
+- [x] macOS bundle metadata verification.
+- [x] CI success on Windows, macOS, and Linux.
 - [ ] Native Desktop Package workflow success on all three platforms.
-- [ ] Review uploaded artifacts and final bundle metadata.
-- [ ] Confirm final Git commit and clean repository state.
+- [x] Review uploaded artifacts and final bundle metadata.
+- [x] Confirm final Git commit and clean repository state.
 
 ### 4.3 Deferred public-release work
 
