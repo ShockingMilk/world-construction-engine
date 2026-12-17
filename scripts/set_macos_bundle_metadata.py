@@ -10,13 +10,14 @@ from pathlib import Path
 BUNDLE_METADATA = {
     "CFBundleDisplayName": "World Construction Engine",
     "CFBundleName": "World Construction Engine",
+    "CFBundleIdentifier": "com.shockingmilk.worldconstructionengine",
     "CFBundleShortVersionString": "0.1.0",
     "CFBundleVersion": "0.1.0",
 }
 
 
 def update_bundle_metadata(info_plist: Path) -> None:
-    """Update product metadata without changing executable identity."""
+    """Apply WCE-owned product metadata while preserving deployment metadata."""
 
     if not info_plist.is_file():
         raise FileNotFoundError(f"Application Info.plist not found: {info_plist}")

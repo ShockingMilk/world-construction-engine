@@ -139,8 +139,11 @@ require PySide6.
 | Desktop deployment | pyside6-deploy |
 | Version control | Git |
 
-Unreal Engine is a potential downstream integration target,
-not a foundational dependency.
+Unreal Engine is not a foundational dependency. However, a
+functional Unreal Engine integration is a required future
+milestone. WCE is intended to provide structured project data,
+blueprints, assets, and construction outputs to an Unreal
+integration pipeline.
 
 ## Getting Started
 
@@ -344,13 +347,21 @@ scheduler or generation pipeline.
 
 ### Desktop application
 
+### Desktop application
+
 - [x] PySide6 desktop application shell.
 - [x] Project and blueprint workflows.
 - [x] Asset Library.
 - [x] Construction Workbench.
 - [x] Project Transfer.
-- [ ] Stage 6: accessibility, operational Settings,
-      packaging, portability, and cross-platform CI.
+- [x] Accessibility and keyboard navigation.
+- [x] Operational Settings and lazy initialization.
+- [x] Cross-platform CI and native desktop packaging.
+- [x] Deployment verification and documentation.
+- [x] macOS application identity configuration.
+- [x] Stage 6 desktop implementation and verification.
+- [ ] Public distribution: signing, notarization, icon polish,
+      and clean-machine validation.
 
 ### Construction execution
 
@@ -364,13 +375,20 @@ scheduler or generation pipeline.
 - [ ] Controlled parallel execution.
 - [ ] Construction recovery and resumption.
 
+### Unreal Engine integration
+
+- [ ] Unreal Engine integration pipeline (required).
+- [ ] WCE project and blueprint data mapping.
+- [ ] Asset and metadata transfer.
+- [ ] Generated world and environment construction.
+- [ ] Character and other structured content integration.
+- [ ] Output validation and provenance preservation.
+- [ ] Unreal-side preview and synchronization workflows.
+
 ### Project integration and advanced capabilities
 
-- [ ] Yenutilasin Interactive integration.
-- [ ] Starfleet Command integration.
 - [ ] Shared blueprint conventions.
 - [ ] Project-specific construction profiles.
-- [ ] Unreal Engine integration.
 - [ ] Increased autonomous construction.
 - [ ] Cross-domain consistency checking.
 - [ ] Resource and performance optimization.

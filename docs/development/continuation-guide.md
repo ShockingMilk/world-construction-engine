@@ -300,6 +300,19 @@ Avoid:
 - Unnecessary changes to working functionality.
 - Treating proposed architecture as implemented functionality.
 
+### Long-term integration direction
+
+Unreal Engine integration is a required WCE milestone.
+
+The core engine must remain independent of Unreal-specific
+dependencies and implementation details. Integration should
+occur through explicit adapters and stable data contracts.
+
+The goal is to make WCE project data, blueprints, assets, and
+construction outputs usable by an Unreal Engine construction
+pipeline without making Unreal Engine a prerequisite for core
+WCE functionality.
+
 ## End-of-Conversation Handoff
 
 Before ending a substantial development conversation, provide:

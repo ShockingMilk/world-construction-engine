@@ -2,26 +2,21 @@
 
 ## 1. Current State
 
-**Active milestone:** Stage 6 — Desktop Accessibility, Packaging,
-Portability, and Verification.
+**Active milestone:** Stage 6 — Desktop Application Completion
 
 **Repository:** `ShockingMilk/world-construction-engine`
 
 **Primary branch:** `main`
 
-The repository is the authoritative source of truth. This document
-summarizes the implementation and verified milestones; current
-source code and tests take precedence if a discrepancy exists.
+The repository is the authoritative source of truth. This document summarizes verified implementation and milestone status. Current source code, tests, and GitHub Actions results take precedence if a discrepancy exists.
 
-WCE has progressed from its initial Python foundation through
-application service stabilization, project and asset management,
-project transfer, and the first functional desktop workflows.
+WCE has progressed through its initial Python foundation, application service stabilization, project and asset management, project transfer, and desktop application implementation.
+
+Stage 6 is completing the initial desktop application and its cross-platform packaging infrastructure.
 
 ## 2. Completed Milestones
 
 ### 2.1 Initial Foundation
-
-Completed:
 
 - Python package and repository structure.
 - Configuration loading and validation.
@@ -36,8 +31,6 @@ Completed:
 
 ### 2.2 Import and Export
 
-Completed and pushed:
-
 - Versioned project transfer archives.
 - Project manifest and blueprint transfer.
 - Asset catalog and file transfer.
@@ -49,12 +42,9 @@ Completed and pushed:
 - Compensating cleanup and rollback handling.
 - Transfer failure and integrity tests.
 
-The transfer service coordinates multiple persistence boundaries.
-It does not claim a single atomic transaction across all services.
+The transfer service coordinates multiple persistence boundaries. It does not claim a single atomic transaction across all services.
 
 ### 2.3 API Stabilization and Application Contracts
-
-Completed and pushed:
 
 - Shared ApplicationContext.
 - Application service boundaries.
@@ -62,14 +52,11 @@ Completed and pushed:
 - Consistent application-level interfaces.
 - Contract verification.
 - Transaction and concurrency coverage.
-- Documentation of application contracts.
+- Application contract documentation.
 
-The application layer remains independent of GUI and HTTP
-frameworks.
+The application layer remains independent of GUI and HTTP frameworks.
 
 ### 2.4 Project and Asset Foundation
-
-Completed:
 
 - Project manifests and metadata.
 - Project registration.
@@ -83,20 +70,16 @@ Completed:
 
 ### 2.5 Desktop Application Foundation
 
-Completed:
-
-- PySide6 with Qt Widgets selected.
+- PySide6 with Qt Widgets.
 - Optional GUI dependency.
 - Desktop bootstrap and configuration resolution.
 - Shared application context.
 - Main window and navigation.
 - Lazy persistence initialization.
 - Worlds and Blueprints workflows.
-- Project selection shared across pages.
+- Shared project selection.
 
-### 2.6 Desktop Workflow Expansion — Stage 4
-
-Completed and pushed:
+### 2.6 Desktop Workflow Expansion
 
 - Project creation and registration.
 - Existing project discovery and opening.
@@ -105,16 +88,9 @@ Completed and pushed:
 - Project-scoped blueprint discovery.
 - Blueprint validation.
 - Deterministic construction plan previews.
-- GUI workflow tests and architecture documentation.
-
-### 2.7 Desktop Workflow Expansion — Stage 5
-
-Completed and pushed:
-
 - Asset Library.
 - Asset import and metadata management.
-- Asset inspection and integrity verification.
-- Asset removal workflows.
+- Asset integrity verification.
 - Construction Workbench.
 - Persistent plan import and inspection.
 - Task status updates.
@@ -123,74 +99,106 @@ Completed and pushed:
 - Project Transfer.
 - Project archive export and import.
 - Project identity preservation.
-- Independent-destination transfer tests.
 - GUI integration tests.
 
-**Last verified Stage 5 checkpoint:**
+### 2.7 Desktop Usability and Deployment
+
+Completed implementation includes:
+
+- Accessible navigation metadata and keyboard interaction.
+- Operational read-only Settings page.
+- Lazy persistence initialization.
+- Shared application context and service contracts.
+- Deployment configuration validation.
+- Native macOS, Windows, and Linux build scripts.
+- Shared native artifact verification.
+- macOS bundle metadata configuration.
+- Windows Dependency Walker provisioning for noninteractive CI.
+- Native packaging workflow.
+- Deployment architecture and release limitation documentation.
+
+The macOS application has been physically built and smoke-tested outside the development repository on Apple Silicon.
+
+Physical Windows and Linux launch testing remains deferred.
+
+## 3. Stage 6 Verification
+
+### 3.1 Latest local verification
 
 The user confirmed:
 
-```text
-270 tests passed
-Ruff and repository checks clean
-Changes pushed to GitHub
-```
+- 349 tests passed.
+- Ruff checks clean.
+- Formatting checks clean.
+- Git diff whitespace checks clean.
 
-## 3. Active Milestone — Stage 6
+This result covers the bundle-identity implementation batch. The subsequent documentation batch and final combined repository state still require verification.
 
-Stage 6 completes the initial desktop application rollout.
+### 3.2 Last verified GitHub checkpoint
 
-### 3.1 Desktop usability and accessibility
+Commit:
 
-- [ ] Accessible page names and descriptions.
-- [ ] Accessible navigation controls.
-- [ ] Keyboard navigation shortcuts.
-- [ ] Visible focus indicators.
-- [ ] Scalable typography.
-- [ ] Logical page navigation order.
-- [ ] Read-only operational Settings page.
-- [ ] Accessibility metadata tests.
-- [ ] Manual assistive-technology verification.
+`3a08b7634d970c7378ee040b78550fafbe2ded27`
 
-### 3.2 Application integration
+Verified workflows:
 
-- [ ] Correct navigation stack ordering.
-- [ ] Settings remains read-only.
-- [ ] Lazy persistence initialization retained.
-- [ ] Shared project selection retained.
-- [ ] Existing service contracts remain authoritative.
-- [ ] Full desktop regression coverage.
+- CI — successful.
+- Desktop Package — successful.
 
-### 3.3 Packaging and portability
+Native packaging jobs passed on:
 
-- [ ] PySide6 deployment configuration.
-- [ ] macOS native build script.
-- [ ] Windows native build script.
-- [ ] Deployment instructions.
-- [ ] Clean-environment smoke testing.
-- [ ] Qt licensing and third-party notice review.
+- macOS
+- Windows
+- Ubuntu Linux
 
-### 3.4 CI and package verification
+The packaging workflow uploaded platform-specific artifacts:
 
-- [ ] Core CI on Windows, macOS, and Linux.
-- [ ] GUI CI on Windows, macOS, and Linux.
-- [ ] Core installation verified without PySide6.
-- [ ] Source distribution and wheel build.
-- [ ] Installed package and CLI smoke tests.
-- [ ] Ruff checks in CI.
+- `wce-desktop-macos`
+- `wce-desktop-windows`
+- `wce-desktop-linux`
 
-### 3.5 Documentation
+The bundle-identity implementation and documentation updates must be pushed and checked through a new CI run before Stage 6 is formally closed.
 
-- [ ] README reflects current implementation.
-- [ ] Desktop architecture documentation updated.
-- [ ] Desktop workflow documentation updated.
-- [ ] Deployment documentation added.
-- [ ] Licensing documentation updated.
-- [ ] Project status updated.
+## 4. Remaining Stage 6 Work
 
-## 4. Architecture Constraints
+### 4.1 Documentation and consistency
 
-All Stage 6 work must preserve:
+- [x] Update macOS bundle identifier documentation.
+- [x] Document future identifier changes and migration considerations.
+- [x] Clarify Unreal Engine's required roadmap status.
+- [x] Distinguish Stage 6 completion from public distribution readiness.
+- [ ] Apply and verify the final documentation batch.
+- [ ] Confirm README, deployment guide, and project status agree.
+
+### 4.2 Final verification
+
+- [ ] Full local test suite.
+- [ ] Ruff lint.
+- [ ] Ruff formatting.
+- [ ] Git diff whitespace check.
+- [ ] macOS bundle metadata verification.
+- [ ] CI success on Windows, macOS, and Linux.
+- [ ] Native Desktop Package workflow success on all three platforms.
+- [ ] Review uploaded artifacts and final bundle metadata.
+- [ ] Confirm final Git commit and clean repository state.
+
+### 4.3 Deferred public-release work
+
+These items are not blockers for closing the Stage 6 implementation milestone, but remain necessary before public distribution:
+
+- Final application icon and platform-specific icon integration.
+- macOS code signing and notarization.
+- Windows code signing.
+- Clean-machine installation and launch validation.
+- Physical Windows and Linux application testing.
+- Final Qt and bundled third-party licensing review.
+- Name-clearance review reconciliation.
+
+The product name must not be described as legally cleared until the actual name-clearance findings have been reviewed.
+
+## 5. Architecture Constraints
+
+All future work must preserve:
 
 1. Correctness.
 2. Data integrity.
@@ -207,14 +215,15 @@ PySide6 must remain optional.
 
 The CLI, domain, and application layers must not import Qt.
 
-Opening the desktop application or Settings must not initialize
-persistent stores or create directories as a side effect.
+Opening the desktop application or Settings must not initialize persistent stores or create directories as a side effect.
 
 Project, asset, task, and artifact identity must be preserved.
 
 No destructive operation may silently overwrite authoritative data.
 
-## 5. Development Environment
+The core engine must remain independent of any particular game engine.
+
+## 6. Development Environment
 
 Primary development environment:
 
@@ -223,52 +232,42 @@ Primary development environment:
 - 16 GB unified memory.
 - PySide6 desktop development.
 
-Windows is a required target for desktop testing and deployment.
+Windows and Linux remain required native packaging targets and CI platforms.
 
-Linux is included in automated core and GUI CI.
+Physical Windows and Linux testing is deferred for the current milestone.
 
-## 6. Verification Standards
+## 7. Next Major Milestones
 
-Standard local verification:
+### Stage 7 — Unreal Engine Integration
 
-```bash
-pytest -q
-ruff check .
-ruff format --check .
-git diff --check
-git status --short
-```
+Unreal Engine integration is a required WCE milestone, not an optional experiment.
 
-GUI tests on macOS should use:
+The core engine remains engine-independent, but WCE must eventually provide a functional pipeline into Unreal Engine.
 
-```bash
-QT_QPA_PLATFORM=offscreen pytest -q
-```
+Planned areas include:
 
-Native packaging must be performed and smoke-tested on its
-target operating system.
+- Unreal integration architecture and adapter boundaries.
+- Structured WCE project and blueprint data mapping.
+- Asset and metadata transfer.
+- Environment and world construction.
+- Character and other structured content integration.
+- Generated output validation.
+- Provenance and revision preservation.
+- Preview and synchronization workflows.
+- Repeatable Unreal-side construction and verification.
 
-A CI pass does not imply that an application is signed,
-notarized, or installer-ready.
+The integration must consume authoritative WCE project data rather than introduce a disconnected parallel source of truth.
 
-Never report a check as passing without actual output.
+### Stage 8 — Visual Asset Management
 
-Distinguish between:
+- Blueprint and concept-art previews.
+- Asset thumbnails and galleries.
+- Generated asset inspection.
+- Asset provenance and revision presentation.
+- Visual comparison and review workflows.
+- Integration with generated Unreal content.
 
-- Designed.
-- Implemented.
-- Locally tested.
-- Confirmed passing.
-- Committed.
-- Pushed.
-- Documented.
-
-## 7. Later Development Areas
-
-After Stage 6, the next architectural direction should be
-construction execution and generation infrastructure.
-
-Potential areas include:
+### Stage 9 — Construction Execution and Advanced Capabilities
 
 - Construction execution pipeline.
 - Formal dependency graph and scheduling.
@@ -280,9 +279,11 @@ Potential areas include:
 - Construction recovery and resumption.
 - Yenutilasin Interactive integration.
 - Starfleet Command integration.
-- Unreal Engine integration.
+- Increased autonomous construction.
+- Cross-domain consistency checking.
+- Resource and performance optimization.
 
-These are future areas, not part of Stage 6.
+These milestones are future work, not current functionality.
 
 ## 8. Conversation Continuity
 
@@ -304,5 +305,4 @@ At the end of a milestone:
 5. Record remaining risks.
 6. Identify the next milestone.
 
-**One continuous project. Multiple focused conversations. No loss
-of engineering continuity.**
+**One continuous project. Multiple focused conversations. No loss of engineering continuity.**

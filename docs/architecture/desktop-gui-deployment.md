@@ -256,12 +256,22 @@ Expected metadata includes:
 | --- | --- |
 | `CFBundleDisplayName` | `World Construction Engine` |
 | `CFBundleName` | `World Construction Engine` |
+| `CFBundleIdentifier` | `com.shockingmilk.worldconstructionengine` |
 | `CFBundleShortVersionString` | `0.1.0` |
 | `CFBundleVersion` | `0.1.0` |
 | `CFBundlePackageType` | `APPL` |
 | `CFBundleExecutable` | `wce_gui_launcher` |
 
-The bundle identifier is currently provisional and must be replaced with a project-owned reverse-DNS identifier before public release.
+The bundle identifier is the current WCE application identity.
+It uses a ShockingMilk-based reverse-DNS-style identifier.
+
+This identifier is an application namespace choice. It does not
+imply ownership of a registered domain name.
+
+The product name, Python distribution name, CLI command, launcher
+executable, and repository name are separate identifiers.
+Changing the macOS bundle identifier must not automatically rename
+those other project components.
 
 ### 6.2 Windows
 
@@ -533,19 +543,83 @@ The deployment pipeline establishes repeatable native packaging and artifact ver
 
 The following items remain release requirements.
 
-### 10.1 Bundle identifier
+### 10.1 Bundle identifier and future changes
 
-The current macOS bundle identifier is provisional.
+The current macOS bundle identifier is:
 
-A project-owned reverse-DNS identifier must be selected before public distribution.
+`com.shockingmilk.worldconstructionengine`
+
+The identifier is configured by:
+
+`scripts/set_macos_bundle_metadata.py`
+
+The metadata helper is the authoritative source for WCE-owned
+macOS application metadata.
+
+If the identifier needs to change in the future:
+
+1. Choose the replacement identifier.
+2. Update `CFBundleIdentifier` in `BUNDLE_METADATA`.
+3. Update the expected identifier in
+   `tests/test_macos_bundle_metadata.py`.
+4. Update this document and any release configuration that
+   explicitly references the identifier.
+5. Rebuild the macOS application.
+6. Run the macOS bundle metadata and artifact verification tests.
+7. Inspect the generated `Contents/Info.plist`.
+8. Test application startup and persistence behavior.
+
+Do not change the following names merely because the bundle
+identifier changes:
+
+- Product name: `World Construction Engine`
+- Repository: `ShockingMilk/world-construction-engine`
+- Python distribution: `world-construction-engine`
+- CLI command: `wce`
+- GUI launcher: `wce_gui_launcher`
+
+#### Migration considerations
+
+Changing the bundle identifier after an application has been
+distributed can cause macOS and related services to treat the
+new application identity as a different application.
+
+Before distributing an identifier change, evaluate:
+
+- Existing application preferences and configuration.
+- Application Support and other per-application storage.
+- Sandbox containers, if sandboxing is introduced.
+- Keychain entries associated with the application.
+- Code-signing identity and provisioning relationships.
+- Installer, update, and application replacement behavior.
+- Any integrations that use the bundle identifier.
+
+If existing user data must survive the transition, implement and
+test an explicit migration strategy before distributing the
+new identity.
+
+The current application is not assumed to have a public,
+established user-data migration obligation. These precautions
+are intended to prevent avoidable compatibility problems later.
 
 ### 10.2 Application icon
 
-The WCE application icon has not yet been finalized.
+A finalized WCE application icon has not yet been integrated.
 
-The current application may use the default PySide6 or deployment-tool icon.
+The application identity and bundle metadata are configured
+independently of the icon.
 
-A project-owned icon should be created and integrated as part of the desktop polish and release work.
+Icon work should provide the appropriate platform assets and
+formats, including:
+
+- macOS `.icns` application icon.
+- Windows `.ico` executable icon.
+- Linux desktop icon assets where applicable.
+
+The icon should be integrated through the native deployment
+configuration and verified in the resulting artifacts.
+
+The icon must not become a dependency of the core package or CLI.
 
 ### 10.3 Code signing and notarization
 
@@ -606,4 +680,14 @@ The desktop deployment milestone is considered complete when:
 
 Physical Windows and Linux launch testing remains a deferred validation task, not a reason to block completion of the automated packaging milestone.
 
-Public distribution is not considered complete until the outstanding signing, identifier, icon, and clean-machine validation requirements have been addressed.
+Physical Windows and Linux launch testing remains a deferred
+validation task, not a reason to block completion of the
+automated packaging milestone.
+
+Stage 6 completion establishes a tested and documented desktop
+application and repeatable native packaging process.
+
+Public distribution is a separate release-readiness milestone.
+It requires the remaining icon integration, platform signing,
+macOS notarization, clean-machine validation, and any applicable
+licensing and distribution review.

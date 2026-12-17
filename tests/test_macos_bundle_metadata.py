@@ -55,7 +55,7 @@ def test_update_bundle_metadata_sets_product_identity(
         assert updated_metadata[key] == expected_value
 
 
-def test_update_bundle_metadata_preserves_executable_and_identifier(
+def test_update_bundle_metadata_sets_identifier_and_preserves_executable(
     tmp_path: Path,
     original_bundle_metadata: dict[str, object],
 ) -> None:
@@ -66,8 +66,8 @@ def test_update_bundle_metadata_preserves_executable_and_identifier(
 
     updated_metadata = plistlib.loads(info_plist.read_bytes())
 
+    assert updated_metadata["CFBundleIdentifier"] == "com.shockingmilk.worldconstructionengine"
     assert updated_metadata["CFBundleExecutable"] == "wce_gui_launcher"
-    assert updated_metadata["CFBundleIdentifier"] == "wce_gui_launcher"
     assert updated_metadata["CFBundlePackageType"] == "APPL"
     assert updated_metadata["NSHighResolutionCapable"] is True
 
@@ -83,11 +83,13 @@ def test_update_bundle_metadata_preserves_existing_unrelated_values(
 
     updated_metadata = plistlib.loads(info_plist.read_bytes())
 
+    assert updated_metadata["CFBundleExecutable"] == original_bundle_metadata["CFBundleExecutable"]
     assert (
-        updated_metadata["CFBundleExecutable"] == (original_bundle_metadata["CFBundleExecutable"])
+        updated_metadata["CFBundlePackageType"] == original_bundle_metadata["CFBundlePackageType"]
     )
     assert (
-        updated_metadata["CFBundleIdentifier"] == (original_bundle_metadata["CFBundleIdentifier"])
+        updated_metadata["NSHighResolutionCapable"]
+        == original_bundle_metadata["NSHighResolutionCapable"]
     )
 
 
