@@ -37,6 +37,7 @@ WCE uses the following deployment components:
 | `pysidedeploy.spec` | Machine-specific PySide6 deployment configuration |
 | `scripts/set_macos_bundle_metadata.py` | Applies WCE metadata to the macOS application bundle |
 | `scripts/verify_gui_artifact.py` | Validates the resulting native application artifact |
+| `scripts/install_nuitka_dependency_walker.py` | Provisions Nuitka's Windows Dependency Walker prerequisite |
 | Platform build scripts | Orchestrate platform-specific deployment |
 | `.github/workflows/desktop-package.yml` | Builds native desktop artifacts on GitHub-hosted runners |
 
@@ -108,6 +109,7 @@ Windows builds require:
 - Python 3.12.
 - The Microsoft C/C++ build toolchain required by Nuitka.
 - PySide6 deployment dependencies.
+- Dependency Walker, provisioned automatically by the Windows CI workflow before packaging.
 
 The build produces a standalone executable:
 
@@ -276,6 +278,7 @@ The Windows build process:
 3. Validates and prepares the deployment configuration.
 4. Runs `pyside6-deploy`.
 5. Runs the shared native artifact verifier.
+6. Confirms that Dependency Walker is available in Nuitka's expected download cache.
 
 The verifier locates the expected executable and validates its PE header and machine architecture.
 
@@ -404,6 +407,8 @@ Native desktop packaging is automated through:
 
 This workflow is separate from the regular CI workflow.
 
+Before running the Windows build script, the workflow downloads the official x64 Dependency Walker archive over HTTPS, validates its contents, and installs depends.exe into Nuitka's expected cache directory. This prevents the noninteractive CI build from failing on Nuitka's first-run download prompt.
+
 The packaging workflow builds on native GitHub-hosted runners for:
 
 - macOS
@@ -453,6 +458,7 @@ Relevant test modules include:
 tests/test_deployment_configuration.py
 tests/test_deployment_verification.py
 tests/test_macos_bundle_metadata.py
+tests/test_dependency_walker_setup.py
 ```
 
 The tests cover:
@@ -468,6 +474,7 @@ The tests cover:
 - Missing and duplicate artifacts.
 - macOS application bundle metadata.
 - Invalid and truncated executable headers.
+- Dependency Walker archive validation and cache installation.
 
 The standard project verification commands remain:
 

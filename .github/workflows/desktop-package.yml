@@ -63,6 +63,10 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[gui]"
 
+      - name: Provision Nuitka Dependency Walker
+        if: matrix.platform == 'windows'
+        run: python scripts/install_nuitka_dependency_walker.py
+
       - name: Build macOS application
         if: matrix.platform == 'macos'
         run: bash scripts/build_gui_macos.sh

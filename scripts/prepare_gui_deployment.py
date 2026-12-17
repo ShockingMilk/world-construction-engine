@@ -109,7 +109,6 @@ def ensure_deployment_spec(spec_path: Path) -> None:
 def normalize_deployment_spec(
     spec_path: Path,
     settings: dict[str, Any],
-    platform_name: str | None = None,
 ) -> None:
     """Apply project-owned settings while preserving generated platform settings."""
 
@@ -138,12 +137,7 @@ def normalize_deployment_spec(
     parser["app"]["exec_directory"] = str(settings["exec_directory"])
 
     parser["nuitka"]["mode"] = str(settings["mode"])
-    extra_args = str(settings["extra_args"]).split()
-
-    if platform_name == "windows" and "--assume-yes-for-downloads" not in extra_args:
-        extra_args.append("--assume-yes-for-downloads")
-
-    parser["nuitka"]["extra_args"] = " ".join(extra_args)
+    parser["nuitka"]["extra_args"] = str(settings["extra_args"])
 
     with spec_path.open(
         "w",
@@ -197,7 +191,6 @@ def main() -> int:
         normalize_deployment_spec(
             DEPLOYMENT_SPEC,
             settings,
-            arguments.platform,
         )
 
     except (
