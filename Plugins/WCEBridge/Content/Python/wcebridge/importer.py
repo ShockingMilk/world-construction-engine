@@ -1,10 +1,11 @@
-"""Create a deterministic schematic region blockout in Unreal Editor."""
+"""Create and inspect deterministic schematic region blockouts in Unreal Editor."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
-from datetime import UTC
+from datetime import UTC, datetime
 from pathlib import Path
 
 from .validation import validate_exchange
@@ -12,8 +13,13 @@ from .validation import validate_exchange
 BRIDGE_VERSION = "0.1.0"
 CUBE_MESH = "/Engine/BasicShapes/Cube.Cube"
 
+EXPORT_TAG = "WCE_EXPORT_ID="
+FINGERPRINT_TAG = "WCE_BLUEPRINT_FINGERPRINT="
+REGION_TAG = "WCE_REGION_ID="
+
 
 def _tag_value(actor, prefix: str) -> str | None:
+    """Return the value of the first matching Unreal actor tag."""
     for tag in actor.tags:
         value = str(tag)
         if value.startswith(prefix):
@@ -22,29 +28,231 @@ def _tag_value(actor, prefix: str) -> str | None:
 
 
 def _actor_has_export(actor, export_id: str) -> bool:
-    return _tag_value(actor, "WCE_EXPORT_ID=") == export_id
+    return _tag_value(actor, EXPORT_TAG) == export_id
 
 
-def import_exchange(exchange_path: str, result_path: str, spacing_cm: float = 1200.0) -> str:
-    """Validate and import an exchange; return the written result path.
+def _load_exchange(exchange_path: str | Path) -> dict:
+    source = Path(exchange_path).expanduser().resolve()
+    with source.open("r", encoding="utf-8") as file:
+        raw = json.load(file)
+    return validate_exchange(raw)
 
-    Existing actors are never replaced. If any actor creation fails, only actors
-    created by this invocation are destroyed.
+
+def _get_editor_context(unreal):
+    """Return the actor subsystem and current editor world."""
+    actor_subsystem = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    if actor_subsystem is None:
+        raise RuntimeError("Unreal Editor Actor Subsystem is unavailable.")
+
+    editor_subsystem = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
+    if editor_subsystem is None:
+        raise RuntimeError("Unreal Editor Subsystem is unavailable.")
+
+    world = editor_subsystem.get_editor_world()
+    if world is None:
+        raise RuntimeError("No active Unreal Editor world is available.")
+
+    package = world.get_outermost()
+    if package is None:
+        raise RuntimeError("The active Unreal Editor world has no outermost package.")
+
+    level_package = package.get_name()
+    if not isinstance(level_package, str) or not level_package.startswith("/"):
+        raise RuntimeError("The active Unreal level has an invalid package identity.")
+
+    return actor_subsystem, world, level_package
+
+
+def _collect_generated_actors(
+    actors,
+    exchange: dict,
+    level_package: str,
+) -> list[dict[str, str]]:
+    """Validate and describe actors belonging to one exchange export.
+
+    This function is read-only. It never changes actors or the current level.
+    """
+    export_id = exchange["export_id"]
+    fingerprint = exchange["blueprint"]["fingerprint"]
+    expected_regions = {
+        region["id"]: region["name"] for region in exchange["blueprint_document"]["regions"]
+    }
+
+    found: dict[str, dict[str, str]] = {}
+    object_paths: set[str] = set()
+    expected_path_prefix = level_package + "."
+
+    for actor in actors:
+        if not _actor_has_export(actor, export_id):
+            continue
+
+        actor_fingerprint = _tag_value(actor, FINGERPRINT_TAG)
+        if actor_fingerprint != fingerprint:
+            raise ValueError("An actor for this export has a mismatched blueprint fingerprint.")
+
+        region_id = _tag_value(actor, REGION_TAG)
+        if not region_id:
+            raise ValueError("An actor for this export is missing its WCE region ID tag.")
+        if region_id not in expected_regions:
+            raise ValueError(f"An actor for this export references an unknown region: {region_id}")
+        if region_id in found:
+            raise ValueError(f"Multiple Unreal actors claim WCE region ID: {region_id}")
+
+        actor_label = actor.get_actor_label()
+        object_path = actor.get_path_name()
+
+        if not isinstance(actor_label, str) or not actor_label.strip():
+            raise ValueError(f"The actor for region {region_id} has no valid label.")
+        if not isinstance(object_path, str) or not object_path.startswith(expected_path_prefix):
+            raise ValueError(
+                f"The actor for region {region_id} does not belong to "
+                "the currently active level package."
+            )
+        if object_path in object_paths:
+            raise ValueError(f"Multiple WCE region actors share an object path: {object_path}")
+
+        object_paths.add(object_path)
+        found[region_id] = {
+            "region_id": region_id,
+            "region_name": expected_regions[region_id],
+            "actor_label": actor_label,
+            "object_path": object_path,
+        }
+
+    missing = sorted(set(expected_regions) - set(found))
+    if missing:
+        raise ValueError(
+            "The current level is missing WCE actors for these regions: " + ", ".join(missing)
+        )
+
+    return [found[region_id] for region_id in sorted(found)]
+
+
+def _create_result_payload(
+    exchange: dict,
+    level_package: str,
+    generated_actors: list[dict[str, str]],
+    unreal_engine_version: str,
+) -> dict:
+    """Create a result manifest using the WCE result identity contract."""
+    payload = {
+        "format_id": "wce.unreal.result",
+        "format_version": "1.0.0",
+        "project_id": exchange["project"]["id"],
+        "project_name": exchange["project"]["name"],
+        "blueprint_id": exchange["blueprint"]["id"],
+        "blueprint_fingerprint": exchange["blueprint"]["fingerprint"],
+        "source_export_id": exchange["export_id"],
+        "source_exchange_format_id": exchange["format_id"],
+        "source_exchange_format_version": exchange["format_version"],
+        "unreal_engine_version": unreal_engine_version,
+        "wcebridge_version": BRIDGE_VERSION,
+        "spatial_layout": exchange["spatial"]["preview_layout"],
+        "level_package": level_package,
+        "generated_actors": generated_actors,
+    }
+
+    canonical = json.dumps(
+        payload,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    )
+    payload["result_id"] = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    payload["generated_at"] = datetime.now(UTC).isoformat()
+    return payload
+
+
+def _write_result_payload(payload: dict, destination: Path) -> str:
+    """Write a result manifest without ever replacing an existing file."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(
+        destination,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+        0o600,
+    )
+    try:
+        with os.fdopen(
+            descriptor,
+            "w",
+            encoding="utf-8",
+            newline="\n",
+        ) as file:
+            json.dump(payload, file, indent=2, ensure_ascii=False, allow_nan=False)
+            file.write("\n")
+            file.flush()
+            os.fsync(file.fileno())
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
+
+    return str(destination)
+
+
+def capture_result_from_existing_actors(
+    exchange_path: str,
+    result_path: str,
+) -> str:
+    """Create a result manifest from actors already present in the active level.
+
+    This operation is read-only with respect to Unreal actors and the level.
+    It does not spawn, delete, move, rename, or modify actors.
     """
     import unreal
 
     source = Path(exchange_path).expanduser().resolve()
     destination = Path(result_path).expanduser().resolve()
-    with source.open("r", encoding="utf-8") as file:
-        exchange = validate_exchange(json.load(file))
+
+    if destination.exists():
+        raise FileExistsError("Result manifest already exists; choose a new path.")
+
+    exchange = _load_exchange(source)
+    subsystem, _world, level_package = _get_editor_context(unreal)
+
+    generated = _collect_generated_actors(
+        subsystem.get_all_level_actors(),
+        exchange,
+        level_package,
+    )
+    payload = _create_result_payload(
+        exchange,
+        level_package,
+        generated,
+        str(unreal.SystemLibrary.get_engine_version()),
+    )
+    output = _write_result_payload(payload, destination)
+
+    unreal.log(
+        "WCEBridge captured " + str(len(generated)) + " existing region actors. "
+        "The level was not modified."
+    )
+    return output
+
+
+def import_exchange(
+    exchange_path: str,
+    result_path: str,
+    spacing_cm: float = 1200.0,
+) -> str:
+    """Validate and import an exchange; return the written result path.
+
+    Existing actors are never replaced. If actor creation or result writing
+    fails, only actors created by this invocation are destroyed.
+    """
+    import unreal
+
+    source = Path(exchange_path).expanduser().resolve()
+    destination = Path(result_path).expanduser().resolve()
+
     if not spacing_cm > 0:
         raise ValueError("Region spacing must be positive.")
     if destination.exists():
         raise FileExistsError("Result manifest already exists; choose a new path.")
 
-    subsystem = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-    if subsystem is None:
-        raise RuntimeError("Unreal Editor Actor Subsystem is unavailable.")
+    exchange = _load_exchange(source)
+    subsystem, _world, level_package = _get_editor_context(unreal)
+
     existing = subsystem.get_all_level_actors()
     if any(_actor_has_export(actor, exchange["export_id"]) for actor in existing):
         raise ValueError("This export has already been imported into the current level.")
@@ -53,14 +261,21 @@ def import_exchange(exchange_path: str, result_path: str, spacing_cm: float = 12
     if mesh is None:
         raise RuntimeError(f"Unable to load Unreal basic cube mesh: {CUBE_MESH}")
 
-    regions = sorted(exchange["blueprint_document"]["regions"], key=lambda item: item["id"])
+    regions = sorted(
+        exchange["blueprint_document"]["regions"],
+        key=lambda item: item["id"],
+    )
     columns = max(1, int(len(regions) ** 0.5))
     created = []
-    generated = []
+
     try:
         for index, region in enumerate(regions):
             row, column = divmod(index, columns)
-            location = unreal.Vector(column * spacing_cm, row * spacing_cm, 0.0)
+            location = unreal.Vector(
+                column * spacing_cm,
+                row * spacing_cm,
+                0.0,
+            )
             actor = subsystem.spawn_actor_from_class(
                 unreal.StaticMeshActor,
                 location,
@@ -69,73 +284,42 @@ def import_exchange(exchange_path: str, result_path: str, spacing_cm: float = 12
             if actor is None:
                 raise RuntimeError(f"Unreal failed to spawn region actor: {region['id']}")
             created.append(actor)
+
             component = actor.get_component_by_class(unreal.StaticMeshComponent)
             if component is None:
                 raise RuntimeError(f"Spawned actor has no StaticMeshComponent: {region['id']}")
+
             component.set_static_mesh(mesh)
-            actor.set_actor_label("WCE Region - " + region["name"], mark_dirty=True)
+            actor.set_actor_label(
+                "WCE Region - " + region["name"],
+                mark_dirty=True,
+            )
             actor.set_folder_path("WCEBridge/" + exchange["blueprint"]["id"])
             actor.tags = list(actor.tags) + [
-                "WCE_EXPORT_ID=" + exchange["export_id"],
-                "WCE_BLUEPRINT_FINGERPRINT=" + exchange["blueprint"]["fingerprint"],
-                "WCE_REGION_ID=" + region["id"],
+                EXPORT_TAG + exchange["export_id"],
+                FINGERPRINT_TAG + exchange["blueprint"]["fingerprint"],
+                REGION_TAG + region["id"],
             ]
-            generated.append(
-                {
-                    "region_id": region["id"],
-                    "region_name": region["name"],
-                    "actor_label": actor.get_actor_label(),
-                    "object_path": actor.get_path_name(),
-                }
-            )
 
-        world = unreal.EditorLevelLibrary.get_editor_world()
-        if world is None:
-            raise RuntimeError("No active Unreal Editor world is available.")
-        level_package = world.get_outermost().get_name()
-        result = {
-            "format_id": "wce.unreal.result",
-            "format_version": "1.0.0",
-            "project_id": exchange["project"]["id"],
-            "project_name": exchange["project"]["name"],
-            "blueprint_id": exchange["blueprint"]["id"],
-            "blueprint_fingerprint": exchange["blueprint"]["fingerprint"],
-            "source_export_id": exchange["export_id"],
-            "source_exchange_format_id": exchange["format_id"],
-            "source_exchange_format_version": exchange["format_version"],
-            "unreal_engine_version": str(unreal.SystemLibrary.get_engine_version()),
-            "wcebridge_version": BRIDGE_VERSION,
-            "spatial_layout": "schematic-region-grid-v1",
-            "level_package": level_package,
-            "generated_actors": generated,
-        }
-        # The WCE result ID excludes generated_at and result_id.
-        import hashlib
-
-        identity = json.dumps(
-            result,
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-            allow_nan=False,
+        generated = _collect_generated_actors(
+            subsystem.get_all_level_actors(),
+            exchange,
+            level_package,
         )
-        result["result_id"] = hashlib.sha256(identity.encode("utf-8")).hexdigest()
-        from datetime import datetime
+        payload = _create_result_payload(
+            exchange,
+            level_package,
+            generated,
+            str(unreal.SystemLibrary.get_engine_version()),
+        )
+        output = _write_result_payload(payload, destination)
 
-        result["generated_at"] = datetime.now(UTC).isoformat()
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        try:
-            with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as file:
-                json.dump(result, file, indent=2, ensure_ascii=False, allow_nan=False)
-                file.write("\n")
-                file.flush()
-                os.fsync(file.fileno())
-        except Exception:
-            destination.unlink(missing_ok=True)
-            raise
-        unreal.log("WCEBridge generated a schematic blockout. Save the Unreal level to persist it.")
-        return str(destination)
+        unreal.log(
+            "WCEBridge generated " + str(len(generated)) + " schematic region actors. "
+            "Save the Unreal level to persist the blockout."
+        )
+        return output
+
     except Exception:
         for actor in reversed(created):
             try:

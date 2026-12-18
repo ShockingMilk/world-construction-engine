@@ -18,7 +18,7 @@ PLUGIN_PYTHON = Path(__file__).resolve().parents[1] / "Plugins" / "WCEBridge" / 
 if str(PLUGIN_PYTHON) not in sys.path:
     sys.path.insert(0, str(PLUGIN_PYTHON))
 
-from wcebridge.importer import import_exchange  # noqa: E402
+from wcebridge.importer import capture_result_from_existing_actors, import_exchange  # noqa: E402
 
 
 class FakeVector:
@@ -32,6 +32,11 @@ class FakeComponent:
 
     def set_static_mesh(self, mesh) -> None:
         self.mesh = mesh
+
+
+class FakeEditorSubsystem:
+    def get_editor_world(self):
+        return FakeWorld()
 
 
 class FakeActor:
@@ -94,17 +99,165 @@ class FakeWorld:
 def _fake_unreal(subsystem: FakeSubsystem):
     module = types.ModuleType("unreal")
     module.EditorActorSubsystem = type("EditorActorSubsystem", (), {})
+    module.UnrealEditorSubsystem = type("UnrealEditorSubsystem", (), {})
     module.StaticMeshActor = type("StaticMeshActor", (), {})
     module.StaticMeshComponent = type("StaticMeshComponent", (), {})
     module.Vector = FakeVector
     module.Rotator = lambda: object()
-    module.get_editor_subsystem = lambda subsystem_class: subsystem
+
+    def get_editor_subsystem(subsystem_class):
+        if subsystem_class is module.EditorActorSubsystem:
+            return subsystem
+        if subsystem_class is module.UnrealEditorSubsystem:
+            return FakeEditorSubsystem()
+        return None
+
+    module.get_editor_subsystem = get_editor_subsystem
     module.EditorAssetLibrary = types.SimpleNamespace(load_asset=lambda path: object())
-    module.EditorLevelLibrary = types.SimpleNamespace(get_editor_world=lambda: FakeWorld())
     module.SystemLibrary = types.SimpleNamespace(get_engine_version=lambda: "5.9.0-test")
     module.log = lambda message: None
     module.log_error = lambda message: None
     return module
+
+
+def _add_exchange_actors(
+    subsystem: FakeSubsystem,
+    exchange_path: Path,
+    *,
+    fingerprint: str | None = None,
+    duplicate_region: bool = False,
+    wrong_level: bool = False,
+) -> None:
+    exchange = json.loads(exchange_path.read_text(encoding="utf-8"))
+    for region in exchange["blueprint_document"]["regions"]:
+        actor = FakeActor(FakeVector(0, 0, 0))
+        actor.label = "WCE Region - " + region["name"]
+        actor.tags = [
+            "WCE_EXPORT_ID=" + exchange["export_id"],
+            "WCE_BLUEPRINT_FINGERPRINT=" + (fingerprint or exchange["blueprint"]["fingerprint"]),
+            "WCE_REGION_ID=" + region["id"],
+        ]
+        if wrong_level:
+            actor.get_path_name = lambda: "/Game/Other.Other:PersistentLevel.Actor"
+        subsystem.actors.append(actor)
+
+    if duplicate_region:
+        duplicate = FakeActor(FakeVector(0, 0, 0))
+        duplicate.label = "Duplicate Region"
+        duplicate.tags = list(subsystem.actors[0].tags)
+        subsystem.actors.append(duplicate)
+
+
+def test_capture_existing_actors_creates_manifest_without_mutation(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    exchange = _exchange(tmp_path)
+    result_path = tmp_path / "captured-result.json"
+    subsystem = FakeSubsystem()
+    _add_exchange_actors(subsystem, exchange)
+    original_actors = list(subsystem.actors)
+    original_tags = [list(actor.tags) for actor in subsystem.actors]
+    original_labels = [actor.label for actor in subsystem.actors]
+    monkeypatch.setitem(sys.modules, "unreal", _fake_unreal(subsystem))
+
+    returned = capture_result_from_existing_actors(
+        str(exchange),
+        str(result_path),
+    )
+
+    payload = json.loads(result_path.read_text(encoding="utf-8"))
+    assert returned == str(result_path.resolve())
+    assert len(payload["generated_actors"]) == 2
+    assert {item["region_id"] for item in payload["generated_actors"]} == {
+        "north",
+        "south",
+    }
+    assert subsystem.actors == original_actors
+    assert [actor.tags for actor in subsystem.actors] == original_tags
+    assert [actor.label for actor in subsystem.actors] == original_labels
+
+
+def test_capture_rejects_missing_region_actor(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    exchange = _exchange(tmp_path)
+    result_path = tmp_path / "captured-result.json"
+    subsystem = FakeSubsystem()
+    _add_exchange_actors(subsystem, exchange)
+    subsystem.actors.pop()
+    monkeypatch.setitem(sys.modules, "unreal", _fake_unreal(subsystem))
+
+    with pytest.raises(ValueError, match="missing WCE actors"):
+        capture_result_from_existing_actors(str(exchange), str(result_path))
+
+    assert not result_path.exists()
+
+
+def test_capture_rejects_duplicate_region_actor(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    exchange = _exchange(tmp_path)
+    result_path = tmp_path / "captured-result.json"
+    subsystem = FakeSubsystem()
+    _add_exchange_actors(subsystem, exchange, duplicate_region=True)
+    monkeypatch.setitem(sys.modules, "unreal", _fake_unreal(subsystem))
+
+    with pytest.raises(ValueError, match="Multiple Unreal actors"):
+        capture_result_from_existing_actors(str(exchange), str(result_path))
+
+    assert not result_path.exists()
+
+
+def test_capture_rejects_wrong_blueprint_fingerprint(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    exchange = _exchange(tmp_path)
+    result_path = tmp_path / "captured-result.json"
+    subsystem = FakeSubsystem()
+    _add_exchange_actors(subsystem, exchange, fingerprint="0" * 64)
+    monkeypatch.setitem(sys.modules, "unreal", _fake_unreal(subsystem))
+
+    with pytest.raises(ValueError, match="mismatched blueprint fingerprint"):
+        capture_result_from_existing_actors(str(exchange), str(result_path))
+
+    assert not result_path.exists()
+
+
+def test_capture_rejects_actor_from_another_level(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    exchange = _exchange(tmp_path)
+    result_path = tmp_path / "captured-result.json"
+    subsystem = FakeSubsystem()
+    _add_exchange_actors(subsystem, exchange, wrong_level=True)
+    monkeypatch.setitem(sys.modules, "unreal", _fake_unreal(subsystem))
+
+    with pytest.raises(ValueError, match="currently active level package"):
+        capture_result_from_existing_actors(str(exchange), str(result_path))
+
+    assert not result_path.exists()
+
+
+def test_capture_does_not_overwrite_existing_manifest(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    exchange = _exchange(tmp_path)
+    result_path = tmp_path / "captured-result.json"
+    result_path.write_text("preserve me", encoding="utf-8")
+    subsystem = FakeSubsystem()
+    _add_exchange_actors(subsystem, exchange)
+    monkeypatch.setitem(sys.modules, "unreal", _fake_unreal(subsystem))
+
+    with pytest.raises(FileExistsError):
+        capture_result_from_existing_actors(str(exchange), str(result_path))
+
+    assert result_path.read_text(encoding="utf-8") == "preserve me"
 
 
 def _exchange(tmp_path: Path) -> Path:
