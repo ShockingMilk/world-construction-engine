@@ -26,6 +26,10 @@ The plugin creates one basic cube actor per region in a deterministic grid,
 ordered by region ID. Actors carry export, blueprint fingerprint, and region ID
 tags. The grid is explicitly schematic, not authoritative geography.
 
+Actor tags are read and written through Unreal's editor-property API
+(`get_editor_property("tags")` and `set_editor_property("tags", ...)`) for
+compatibility with Unreal Engine 5.9.
+
 Existing actors are never replaced. Importing the same export twice into one
 level is rejected. If generation fails, the plugin attempts to destroy only
 actors it created during that invocation.
@@ -51,6 +55,7 @@ spawn, delete, move, rename, or modify actors.
 
 The operation verifies:
 
+- The active level is not a temporary `/Temp/...` editor world.
 - The exact WCE export ID.
 - The exact source blueprint fingerprint.
 - A unique actor for every expected region.
@@ -58,8 +63,9 @@ The operation verifies:
 - Unique Unreal actor object paths.
 - Actor object paths belonging to the currently active level package.
 
-Incomplete or inconsistent actor sets are rejected. Existing result files are
-never overwritten.
+Incomplete or inconsistent actor sets are rejected. Non-Actor objects returned
+by Unreal's actor subsystem are ignored. Existing result files are never
+overwritten.
 
 The result manifest records actor object paths. Save the Unreal level before
 capture so those references correspond to a persisted level. WCEBridge does

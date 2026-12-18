@@ -34,18 +34,52 @@ class FakeComponent:
         self.mesh = mesh
 
 
+class FakeWorld:
+    def __init__(self, level_package: str = "/Game/Maps/Main") -> None:
+        self.level_package = level_package
+
+    class Package:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+        def get_name(self) -> str:
+            return self.name
+
+    def get_outermost(self):
+        return FakeWorld.Package(self.level_package)
+
+
 class FakeEditorSubsystem:
+    def __init__(self, world: FakeWorld) -> None:
+        self.world = world
+
     def get_editor_world(self):
-        return FakeWorld()
+        return self.world
 
 
 class FakeActor:
     def __init__(self, location) -> None:
         self.location = location
         self.component = FakeComponent()
-        self.tags: list[str] = []
+        self._tags: list[str] = []
         self.label = "StaticMeshActor"
         self.folder = ""
+
+    def get_editor_property(self, property_name: str):
+        if property_name == "tags":
+            return list(self._tags)
+        raise AttributeError(f"Unknown editor property: {property_name}")
+
+    def set_editor_property(self, property_name: str, value) -> None:
+        if property_name == "tags":
+            self._tags = list(value)
+            return
+        raise AttributeError(f"Unknown editor property: {property_name}")
+
+    @property
+    def tags(self) -> list[str]:
+        """Convenience accessor for test assertions."""
+        return list(self._tags)
 
     def get_component_by_class(self, component_class):
         return self.component
@@ -63,9 +97,16 @@ class FakeActor:
         return f"/Game/Maps/Main.Main:PersistentLevel.{self.label.replace(' ', '_')}"
 
 
+class FakeNonActor:
+    """Represents objects such as WorldDataLayers in subsystem results."""
+
+    def get_name(self) -> str:
+        return "WorldDataLayers"
+
+
 class FakeSubsystem:
     def __init__(self, fail_on_spawn: int | None = None) -> None:
-        self.actors: list[FakeActor] = []
+        self.actors: list[object] = []
         self.spawn_count = 0
         self.fail_on_spawn = fail_on_spawn
 
@@ -85,18 +126,11 @@ class FakeSubsystem:
         return True
 
 
-class FakeWorld:
-    class Package:
-        @staticmethod
-        def get_name() -> str:
-            return "/Game/Maps/Main"
-
-    @staticmethod
-    def get_outermost():
-        return FakeWorld.Package()
-
-
-def _fake_unreal(subsystem: FakeSubsystem):
+def _fake_unreal(
+    subsystem: FakeSubsystem,
+    *,
+    level_package: str = "/Game/Maps/Main",
+):
     module = types.ModuleType("unreal")
     module.EditorActorSubsystem = type("EditorActorSubsystem", (), {})
     module.UnrealEditorSubsystem = type("UnrealEditorSubsystem", (), {})
@@ -105,11 +139,13 @@ def _fake_unreal(subsystem: FakeSubsystem):
     module.Vector = FakeVector
     module.Rotator = lambda: object()
 
+    editor_subsystem = FakeEditorSubsystem(FakeWorld(level_package))
+
     def get_editor_subsystem(subsystem_class):
         if subsystem_class is module.EditorActorSubsystem:
             return subsystem
         if subsystem_class is module.UnrealEditorSubsystem:
-            return FakeEditorSubsystem()
+            return editor_subsystem
         return None
 
     module.get_editor_subsystem = get_editor_subsystem
@@ -132,11 +168,15 @@ def _add_exchange_actors(
     for region in exchange["blueprint_document"]["regions"]:
         actor = FakeActor(FakeVector(0, 0, 0))
         actor.label = "WCE Region - " + region["name"]
-        actor.tags = [
-            "WCE_EXPORT_ID=" + exchange["export_id"],
-            "WCE_BLUEPRINT_FINGERPRINT=" + (fingerprint or exchange["blueprint"]["fingerprint"]),
-            "WCE_REGION_ID=" + region["id"],
-        ]
+        actor.set_editor_property(
+            "tags",
+            [
+                "WCE_EXPORT_ID=" + exchange["export_id"],
+                "WCE_BLUEPRINT_FINGERPRINT="
+                + (fingerprint or exchange["blueprint"]["fingerprint"]),
+                "WCE_REGION_ID=" + region["id"],
+            ],
+        )
         if wrong_level:
             actor.get_path_name = lambda: "/Game/Other.Other:PersistentLevel.Actor"
         subsystem.actors.append(actor)
@@ -144,8 +184,53 @@ def _add_exchange_actors(
     if duplicate_region:
         duplicate = FakeActor(FakeVector(0, 0, 0))
         duplicate.label = "Duplicate Region"
-        duplicate.tags = list(subsystem.actors[0].tags)
+        duplicate.set_editor_property("tags", subsystem.actors[0].tags)
         subsystem.actors.append(duplicate)
+
+
+def _exchange(tmp_path: Path) -> Path:
+    root = tmp_path / "project"
+    blueprints = root / "blueprints"
+    blueprints.mkdir(parents=True)
+    (root / "wce-project.yaml").write_text(
+        """\
+schema_version: "1.0"
+project:
+  id: "11111111-1111-4111-8111-111111111111"
+  name: "Importer Test"
+  description: ""
+  created_at: "2026-01-01T00:00:00+00:00"
+  updated_at: "2026-01-01T00:00:00+00:00"
+blueprints:
+  directory: blueprints
+assets:
+  storage_mode: project
+  directory: assets
+
+""",
+        encoding="utf-8",
+    )
+    blueprint = blueprints / "world.yaml"
+    blueprint.write_text(
+        """\
+schema_version: "1.0"
+id: test-world
+name: Test World
+regions:
+  - id: north
+    name: Northern Reach
+    biome: forest
+  - id: south
+    name: Southern Reach
+    biome: grassland
+
+""",
+        encoding="utf-8",
+    )
+    document = create_exchange_document(root, blueprint)
+    path = tmp_path / "exchange.json"
+    write_exchange_document(document, path)
+    return path
 
 
 def test_capture_existing_actors_creates_manifest_without_mutation(
@@ -156,9 +241,11 @@ def test_capture_existing_actors_creates_manifest_without_mutation(
     result_path = tmp_path / "captured-result.json"
     subsystem = FakeSubsystem()
     _add_exchange_actors(subsystem, exchange)
+    subsystem.actors.insert(0, FakeNonActor())
+
     original_actors = list(subsystem.actors)
-    original_tags = [list(actor.tags) for actor in subsystem.actors]
-    original_labels = [actor.label for actor in subsystem.actors]
+    original_tags = [actor.tags for actor in subsystem.actors if isinstance(actor, FakeActor)]
+    original_labels = [actor.label for actor in subsystem.actors if isinstance(actor, FakeActor)]
     monkeypatch.setitem(sys.modules, "unreal", _fake_unreal(subsystem))
 
     returned = capture_result_from_existing_actors(
@@ -174,8 +261,32 @@ def test_capture_existing_actors_creates_manifest_without_mutation(
         "south",
     }
     assert subsystem.actors == original_actors
-    assert [actor.tags for actor in subsystem.actors] == original_tags
-    assert [actor.label for actor in subsystem.actors] == original_labels
+    assert [
+        actor.tags for actor in subsystem.actors if isinstance(actor, FakeActor)
+    ] == original_tags
+    assert [
+        actor.label for actor in subsystem.actors if isinstance(actor, FakeActor)
+    ] == original_labels
+
+
+def test_capture_rejects_temporary_level(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    exchange = _exchange(tmp_path)
+    result_path = tmp_path / "captured-result.json"
+    subsystem = FakeSubsystem()
+    _add_exchange_actors(subsystem, exchange)
+    monkeypatch.setitem(
+        sys.modules,
+        "unreal",
+        _fake_unreal(subsystem, level_package="/Temp/Untitled_1"),
+    )
+
+    with pytest.raises(RuntimeError, match="temporary"):
+        capture_result_from_existing_actors(str(exchange), str(result_path))
+
+    assert not result_path.exists()
 
 
 def test_capture_rejects_missing_region_actor(
@@ -260,69 +371,30 @@ def test_capture_does_not_overwrite_existing_manifest(
     assert result_path.read_text(encoding="utf-8") == "preserve me"
 
 
-def _exchange(tmp_path: Path) -> Path:
-    root = tmp_path / "project"
-    blueprints = root / "blueprints"
-    blueprints.mkdir(parents=True)
-    (root / "wce-project.yaml").write_text(
-        """\
-schema_version: "1.0"
-project:
-  id: "11111111-1111-4111-8111-111111111111"
-  name: "Importer Test"
-  description: ""
-  created_at: "2026-01-01T00:00:00+00:00"
-  updated_at: "2026-01-01T00:00:00+00:00"
-blueprints:
-  directory: blueprints
-assets:
-  storage_mode: project
-  directory: assets
-
-""",
-        encoding="utf-8",
-    )
-    blueprint = blueprints / "world.yaml"
-    blueprint.write_text(
-        """\
-schema_version: "1.0"
-id: test-world
-name: Test World
-regions:
-  - id: north
-    name: Northern Reach
-    biome: forest
-  - id: south
-    name: Southern Reach
-    biome: grassland
-
-""",
-        encoding="utf-8",
-    )
-    document = create_exchange_document(root, blueprint)
-    path = tmp_path / "exchange.json"
-    write_exchange_document(document, path)
-    return path
-
-
-def test_importer_generates_regions_and_result_manifest(tmp_path: Path, monkeypatch) -> None:
+def test_importer_generates_regions_and_result_manifest(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
     exchange = _exchange(tmp_path)
     result_path = tmp_path / "result.json"
     subsystem = FakeSubsystem()
+    subsystem.actors.append(FakeNonActor())
     monkeypatch.setitem(sys.modules, "unreal", _fake_unreal(subsystem))
 
     returned = import_exchange(str(exchange), str(result_path))
 
     assert returned == str(result_path.resolve())
-    assert len(subsystem.actors) == 2
+    generated = [actor for actor in subsystem.actors if isinstance(actor, FakeActor)]
+    assert len(generated) == 2
     payload = json.loads(result_path.read_text(encoding="utf-8"))
     assert {actor["region_id"] for actor in payload["generated_actors"]} == {"north", "south"}
-    assert all(
-        any(tag.startswith("WCE_EXPORT_ID=") for tag in actor.tags) for actor in subsystem.actors
-    )
+    assert all(any(tag.startswith("WCE_EXPORT_ID=") for tag in actor.tags) for actor in generated)
 
 
-def test_importer_rejects_duplicate_export_without_mutation(tmp_path: Path, monkeypatch) -> None:
+def test_importer_rejects_duplicate_export_without_mutation(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
     exchange = _exchange(tmp_path)
     subsystem = FakeSubsystem()
     monkeypatch.setitem(sys.modules, "unreal", _fake_unreal(subsystem))
@@ -335,7 +407,10 @@ def test_importer_rejects_duplicate_export_without_mutation(tmp_path: Path, monk
     assert len(subsystem.actors) == actor_count
 
 
-def test_importer_rolls_back_actors_after_partial_failure(tmp_path: Path, monkeypatch) -> None:
+def test_importer_rolls_back_actors_after_partial_failure(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
     exchange = _exchange(tmp_path)
     result_path = tmp_path / "result.json"
     subsystem = FakeSubsystem(fail_on_spawn=2)

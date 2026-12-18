@@ -18,10 +18,32 @@ FINGERPRINT_TAG = "WCE_BLUEPRINT_FINGERPRINT="
 REGION_TAG = "WCE_REGION_ID="
 
 
+def _actor_tags(actor) -> tuple[str, ...]:
+    """Read actor tags using Unreal's editor-property API.
+
+    Unreal's actor subsystem can return non-Actor objects as well. Objects
+    without an accessible tags property are ignored by returning an empty
+    tuple.
+    """
+    try:
+        values = actor.get_editor_property("tags")
+    except Exception:
+        return ()
+
+    if values is None:
+        return ()
+
+    return tuple(str(tag) for tag in values)
+
+
+def _set_actor_tags(actor, tags: list[str]) -> None:
+    """Set actor tags using Unreal's editor-property API."""
+    actor.set_editor_property("tags", tags)
+
+
 def _tag_value(actor, prefix: str) -> str | None:
     """Return the value of the first matching Unreal actor tag."""
-    for tag in actor.tags:
-        value = str(tag)
+    for value in _actor_tags(actor):
         if value.startswith(prefix):
             return value[len(prefix) :]
     return None
@@ -63,6 +85,17 @@ def _get_editor_context(unreal):
     return actor_subsystem, world, level_package
 
 
+def _require_persistent_level(level_package: str) -> None:
+    """Reject temporary editor worlds when capturing existing actors."""
+    if level_package == "/Temp" or level_package.startswith("/Temp/"):
+        raise RuntimeError(
+            "The active Unreal level is temporary ("
+            + level_package
+            + "). Open and save the intended persistent level before capturing "
+            "WCE actors."
+        )
+
+
 def _collect_generated_actors(
     actors,
     exchange: dict,
@@ -71,6 +104,7 @@ def _collect_generated_actors(
     """Validate and describe actors belonging to one exchange export.
 
     This function is read-only. It never changes actors or the current level.
+    Non-Actor objects returned by Unreal's actor subsystem are ignored.
     """
     export_id = exchange["export_id"]
     fingerprint = exchange["blueprint"]["fingerprint"]
@@ -172,18 +206,24 @@ def _write_result_payload(payload: dict, destination: Path) -> str:
         os.O_WRONLY | os.O_CREAT | os.O_EXCL,
         0o600,
     )
+
     try:
-        with os.fdopen(
+        output_file = os.fdopen(
             descriptor,
             "w",
             encoding="utf-8",
             newline="\n",
-        ) as file:
+        )
+        descriptor = -1
+
+        with output_file as file:
             json.dump(payload, file, indent=2, ensure_ascii=False, allow_nan=False)
             file.write("\n")
             file.flush()
             os.fsync(file.fileno())
     except Exception:
+        if descriptor >= 0:
+            os.close(descriptor)
         destination.unlink(missing_ok=True)
         raise
 
@@ -209,6 +249,7 @@ def capture_result_from_existing_actors(
 
     exchange = _load_exchange(source)
     subsystem, _world, level_package = _get_editor_context(unreal)
+    _require_persistent_level(level_package)
 
     generated = _collect_generated_actors(
         subsystem.get_all_level_actors(),
@@ -295,11 +336,13 @@ def import_exchange(
                 mark_dirty=True,
             )
             actor.set_folder_path("WCEBridge/" + exchange["blueprint"]["id"])
-            actor.tags = list(actor.tags) + [
+
+            updated_tags = list(_actor_tags(actor)) + [
                 EXPORT_TAG + exchange["export_id"],
                 FINGERPRINT_TAG + exchange["blueprint"]["fingerprint"],
                 REGION_TAG + region["id"],
             ]
+            _set_actor_tags(actor, updated_tags)
 
         generated = _collect_generated_actors(
             subsystem.get_all_level_actors(),
