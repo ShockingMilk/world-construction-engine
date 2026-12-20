@@ -18,6 +18,9 @@ from worldengine.integrations.unreal.exchange import (
     load_exchange_document,
     write_exchange_document,
 )
+from worldengine.integrations.unreal.registration import (
+    find_registered_result_assets,
+)
 from worldengine.integrations.unreal.result import (
     load_result_document,
     validate_result_against_exchange,
@@ -431,6 +434,45 @@ def _unreal_import_result_command(arguments: argparse.Namespace) -> int:
     settings = load_settings(arguments.config)
     context = create_application_context(settings)
     project = context.project_service.open(project_path)
+
+    metadata = {
+        "integration": "unreal",
+        "result_format_id": result.format_id,
+        "result_format_version": result.format_version,
+        "result_id": result.result_id,
+        "source_export_id": result.source_export_id,
+        "blueprint_id": result.blueprint_id,
+        "blueprint_fingerprint": result.blueprint_fingerprint,
+        "unreal_engine_version": result.unreal_engine_version,
+        "wcebridge_version": result.wcebridge_version,
+        "level_package": result.level_package,
+        "generated_actor_count": len(result.generated_actors),
+    }
+
+    existing_records = find_registered_result_assets(
+        context.asset_service,
+        project.project_id,
+        metadata,
+    )
+
+    if existing_records:
+        existing = existing_records[0]
+
+        print("Unreal result was already registered.")
+        print("No duplicate asset was created.")
+        print(f"Project ID:       {project.project_id}")
+        print(f"Existing Asset:   {existing.id}")
+        print(f"Result ID:        {result.result_id}")
+        print(f"Existing Records: {len(existing_records)}")
+        print(f"Asset path:       {existing.relative_path}")
+
+        if len(existing_records) > 1:
+            print(
+                "Note: Multiple legacy records already exist for this result. All were preserved."
+            )
+
+        return 0
+
     record = context.asset_service.import_file(
         project.project_id,
         result_path,
@@ -441,19 +483,7 @@ def _unreal_import_result_command(arguments: argparse.Namespace) -> int:
         ),
         category="generated",
         tags=["unreal", "wcebridge"],
-        metadata={
-            "integration": "unreal",
-            "result_format_id": result.format_id,
-            "result_format_version": result.format_version,
-            "result_id": result.result_id,
-            "source_export_id": result.source_export_id,
-            "blueprint_id": result.blueprint_id,
-            "blueprint_fingerprint": result.blueprint_fingerprint,
-            "unreal_engine_version": result.unreal_engine_version,
-            "wcebridge_version": result.wcebridge_version,
-            "level_package": result.level_package,
-            "generated_actor_count": len(result.generated_actors),
-        },
+        metadata=metadata,
     )
 
     print("Unreal result validated and registered successfully.")

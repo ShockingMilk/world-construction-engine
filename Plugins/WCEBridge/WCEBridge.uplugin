@@ -7,5 +7,18 @@
   "Category": "Editor",
   "CanContainContent": true,
   "IsBetaVersion": true,
-  "Installed": false
+  "Installed": false,
+  "Modules": [
+    {
+      "Name": "WCEBridgeEditor",
+      "Type": "Editor",
+      "LoadingPhase": "Default"
+    }
+  ],
+  "Plugins": [
+    {
+      "Name": "PythonScriptPlugin",
+      "Enabled": true
+    }
+  ]
 }

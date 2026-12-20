@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .validation import validate_exchange
 
+
 BRIDGE_VERSION = "0.1.0"
 CUBE_MESH = "/Engine/BasicShapes/Cube.Cube"
 
@@ -86,13 +87,13 @@ def _get_editor_context(unreal):
 
 
 def _require_persistent_level(level_package: str) -> None:
-    """Reject temporary editor worlds when capturing existing actors."""
+    """Reject temporary editor worlds for operations that use the active level."""
     if level_package == "/Temp" or level_package.startswith("/Temp/"):
         raise RuntimeError(
             "The active Unreal level is temporary ("
             + level_package
-            + "). Open and save the intended persistent level before capturing "
-            "WCE actors."
+            + "). Open and save the intended persistent level before running "
+            "a WCEBridge operation."
         )
 
 
@@ -109,7 +110,8 @@ def _collect_generated_actors(
     export_id = exchange["export_id"]
     fingerprint = exchange["blueprint"]["fingerprint"]
     expected_regions = {
-        region["id"]: region["name"] for region in exchange["blueprint_document"]["regions"]
+        region["id"]: region["name"]
+        for region in exchange["blueprint_document"]["regions"]
     }
 
     found: dict[str, dict[str, str]] = {}
@@ -122,13 +124,17 @@ def _collect_generated_actors(
 
         actor_fingerprint = _tag_value(actor, FINGERPRINT_TAG)
         if actor_fingerprint != fingerprint:
-            raise ValueError("An actor for this export has a mismatched blueprint fingerprint.")
+            raise ValueError(
+                "An actor for this export has a mismatched blueprint fingerprint."
+            )
 
         region_id = _tag_value(actor, REGION_TAG)
         if not region_id:
             raise ValueError("An actor for this export is missing its WCE region ID tag.")
         if region_id not in expected_regions:
-            raise ValueError(f"An actor for this export references an unknown region: {region_id}")
+            raise ValueError(
+                f"An actor for this export references an unknown region: {region_id}"
+            )
         if region_id in found:
             raise ValueError(f"Multiple Unreal actors claim WCE region ID: {region_id}")
 
@@ -137,13 +143,17 @@ def _collect_generated_actors(
 
         if not isinstance(actor_label, str) or not actor_label.strip():
             raise ValueError(f"The actor for region {region_id} has no valid label.")
-        if not isinstance(object_path, str) or not object_path.startswith(expected_path_prefix):
+        if not isinstance(object_path, str) or not object_path.startswith(
+            expected_path_prefix
+        ):
             raise ValueError(
                 f"The actor for region {region_id} does not belong to "
                 "the currently active level package."
             )
         if object_path in object_paths:
-            raise ValueError(f"Multiple WCE region actors share an object path: {object_path}")
+            raise ValueError(
+                f"Multiple WCE region actors share an object path: {object_path}"
+            )
 
         object_paths.add(object_path)
         found[region_id] = {
@@ -156,7 +166,8 @@ def _collect_generated_actors(
     missing = sorted(set(expected_regions) - set(found))
     if missing:
         raise ValueError(
-            "The current level is missing WCE actors for these regions: " + ", ".join(missing)
+            "The current level is missing WCE actors for these regions: "
+            + ", ".join(missing)
         )
 
     return [found[region_id] for region_id in sorted(found)]
@@ -265,8 +276,9 @@ def capture_result_from_existing_actors(
     output = _write_result_payload(payload, destination)
 
     unreal.log(
-        "WCEBridge captured " + str(len(generated)) + " existing region actors. "
-        "The level was not modified."
+        "WCEBridge captured "
+        + str(len(generated))
+        + " existing region actors. The level was not modified."
     )
     return output
 
@@ -293,6 +305,7 @@ def import_exchange(
 
     exchange = _load_exchange(source)
     subsystem, _world, level_package = _get_editor_context(unreal)
+    _require_persistent_level(level_package)
 
     existing = subsystem.get_all_level_actors()
     if any(_actor_has_export(actor, exchange["export_id"]) for actor in existing):
@@ -323,12 +336,16 @@ def import_exchange(
                 unreal.Rotator(),
             )
             if actor is None:
-                raise RuntimeError(f"Unreal failed to spawn region actor: {region['id']}")
+                raise RuntimeError(
+                    f"Unreal failed to spawn region actor: {region['id']}"
+                )
             created.append(actor)
 
             component = actor.get_component_by_class(unreal.StaticMeshComponent)
             if component is None:
-                raise RuntimeError(f"Spawned actor has no StaticMeshComponent: {region['id']}")
+                raise RuntimeError(
+                    f"Spawned actor has no StaticMeshComponent: {region['id']}"
+                )
 
             component.set_static_mesh(mesh)
             actor.set_actor_label(
@@ -358,17 +375,35 @@ def import_exchange(
         output = _write_result_payload(payload, destination)
 
         unreal.log(
-            "WCEBridge generated " + str(len(generated)) + " schematic region actors. "
-            "Save the Unreal level to persist the blockout."
+            "WCEBridge generated "
+            + str(len(generated))
+            + " schematic region actors. Save the Unreal level to persist the blockout."
         )
         return output
 
-    except Exception:
+    except Exception as operation_error:
+        rollback_failures = []
+
         for actor in reversed(created):
             try:
                 subsystem.destroy_actor(actor)
             except Exception as rollback_error:
-                unreal.log_error(
-                    "WCEBridge rollback could not destroy an actor: " + str(rollback_error)
+                try:
+                    actor_identity = actor.get_path_name()
+                except Exception:
+                    actor_identity = "<actor path unavailable>"
+                rollback_failures.append(
+                    f"{actor_identity}: {rollback_error}"
                 )
+
+        if rollback_failures:
+            details = "; ".join(rollback_failures)
+            message = (
+                f"WCEBridge import failed: {operation_error}. "
+                "Rollback was incomplete; one or more newly created actors "
+                f"could not be removed: {details}"
+            )
+            unreal.log_error(message)
+            raise RuntimeError(message) from operation_error
+
         raise

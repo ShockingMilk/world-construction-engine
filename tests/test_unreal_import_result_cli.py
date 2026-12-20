@@ -94,6 +94,16 @@ def test_import_result_registers_valid_manifest(tmp_path: Path, monkeypatch, cap
     imported = {}
 
     class FakeAssets:
+        def list(
+            self,
+            project_id,
+            *,
+            category=None,
+            tag=None,
+            query=None,
+        ):
+            return []
+
         def import_file(self, project_id, source_path, **kwargs):
             imported.update(project_id=project_id, source_path=source_path, **kwargs)
             return SimpleNamespace(id="asset-123", relative_path="generated/result.json")

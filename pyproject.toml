@@ -104,6 +104,7 @@ files = [
     "src/worldengine/integrations/__init__.py",
     "src/worldengine/integrations/unreal/__init__.py",
     "src/worldengine/integrations/unreal/exchange.py",
+    "src/worldengine/integrations/unreal/registration.py",
     "src/worldengine/integrations/unreal/result.py",
     "src/worldengine/planning.py",
     "src/worldengine/projects/__init__.py",
